@@ -5,15 +5,23 @@ jhpce/README.md):
 
     pixi run python jhpce/compare_derived.py [data/derived]
 
-For each output with a legacy counterpart, prints the runs found in only one
-of them and the largest absolute difference in each column, over every frame
-of motion and over 5,000 runs chosen at random of each spectrum (ABCC's has
-318 million rows). The
-Python here reproduces the legacy files' raw motion, framewise displacement
-and spectra to within about 1e-13. The notch-filtered columns differ at about
-1e-14 from floating point alone; more than that means different cutoffs (see
-<dataset>_notch.parquet), as when HCPA and HCPD run at their true TR (0.8 s)
-instead of the legacy 0.72 s, which also moves their spectra's frequencies.
+Outputs that are not there yet, or that are still links to the legacy files
+(jhpce/bootstrap_legacy.R), are skipped, so this can run as outputs arrive.
+For each other output with a legacy counterpart, prints the runs found in
+only one of them and the largest absolute difference in each column, over
+every frame of motion and over 5,000 runs chosen at random of each spectrum
+(ABCC's has 318 million rows). The Python here reproduces the legacy files'
+raw motion, framewise displacement and spectra to within about 1e-13. The
+notch-filtered columns differ at about 1e-14 from floating point alone; more
+than that means different cutoffs (see <dataset>_notch.parquet), as when
+HCPA and HCPD run at their true TR (0.8 s) instead of the legacy 0.72 s.
+That TR also scales their spectra: the n-th frequency of each spectrum by
+0.72 / 0.8 = 0.9, and the power, a density per Hz, by the inverse. So
+spectra are compared frequency by frequency in order, with the new power
+scaled by the ratio of the frequencies.
+
+The legacy HCPYA events file lacks about 1% of the runs in data/hcp_evs,
+which the manuscript read before; the new file has them.
 """
 
 import sys
@@ -35,6 +43,17 @@ def show(title: str, d: pl.DataFrame) -> None:
     print(f"\n== {title}")
     with pl.Config(tbl_rows=-1, tbl_cols=-1, tbl_width_chars=200, fmt_str_lengths=60):
         print(d)
+
+
+def ready(new: Path, legacy: Path, what: str) -> bool:
+    """Whether new is there and is not the legacy file itself (a link)."""
+    if not new.exists():
+        print(f"\n#### {what}: {new} is not there yet; skipped")
+        return False
+    if new.resolve() == legacy.resolve():
+        print(f"\n#### {what}: {new} is still the legacy file; skipped")
+        return False
+    return True
 
 
 def runs_only_in(old: pl.LazyFrame, new: pl.LazyFrame, index: list[str]) -> str:
@@ -103,8 +122,10 @@ def fd_flips(old: pl.LazyFrame, new: pl.LazyFrame, keys: list[str]) -> pl.DataFr
 
 
 def motion(dataset: str, index: list[str]) -> None:
-    old = pl.scan_parquet(MOTION / f"{dataset}.parquet")
-    new = pl.scan_parquet(NEW / f"{dataset}.parquet")
+    old_path, new_path = MOTION / f"{dataset}.parquet", NEW / f"{dataset}.parquet"
+    if not ready(new_path, old_path, dataset):
+        return
+    old, new = pl.scan_parquet(old_path), pl.scan_parquet(new_path)
     keys = [*index, "t"]
     print(f"\n#### {dataset}: {runs_only_in(old, new, index)}")
     show(f"{dataset}: motion", column_diffs(old, new, keys))
@@ -118,35 +139,48 @@ def motion(dataset: str, index: list[str]) -> None:
 
 
 def spectrum(dataset: str, legacy: str, index: list[str]) -> None:
-    old = pl.scan_parquet(MOTION / f"{legacy}.parquet")
-    new = pl.scan_parquet(NEW / f"{dataset}_spectrum.parquet")
-    keys = [*index, "param", "freq"]
+    old_path = MOTION / f"{legacy}.parquet"
+    new_path = NEW / f"{dataset}_spectrum.parquet"
+    if not ready(new_path, old_path, f"{dataset} spectrum"):
+        return
+    old, new = pl.scan_parquet(old_path), pl.scan_parquet(new_path)
     print(f"\n#### {dataset} spectrum: {runs_only_in(old, new, index)}")
-    grid_old = old.select("freq").unique().collect(engine="streaming")
-    grid_new = new.select("freq").unique().collect(engine="streaming")
-    shared = grid_old.join(grid_new, on="freq").height
-    print(f"frequencies: legacy {grid_old.height}, new {grid_new.height}, shared {shared}")
-    if shared < grid_new.height:
-        # Frequency 0 is in every grid; little else is when the TR differs.
-        print(
-            f"{grid_new.height - shared} of the new frequencies are not in the legacy"
-            " file (a different TR?); pxx is compared at the shared ones only"
-        )
     runs = new.select(index).unique().collect(engine="streaming")
     runs = runs.sample(n=min(SAMPLE_RUNS, runs.height), seed=0)
+    # Pair the n-th frequency of each spectrum (see the top of this file).
+    keys = [*index, "param"]
+    nth = pl.col("freq").rank("ordinal").over(keys).alias("nth")
+    old = old.join(runs.lazy(), on=index, how="semi").with_columns(nth)
+    new = new.join(runs.lazy(), on=index, how="semi").with_columns(nth)
+    lo, hi = (
+        old.join(new, on=[*keys, "nth"], suffix="_new")
+        .filter(pl.col("freq") > 0)
+        .select(ratio=pl.col("freq_new") / pl.col("freq"))
+        .select(pl.col("ratio").min().alias("lo"), pl.col("ratio").max().alias("hi"))
+        .collect()
+        .row(0)
+    )
+    if lo is None:
+        print("no frequencies to pair")
+        return
+    print(f"new frequency / legacy frequency: {lo:.12g} to {hi:.12g}")
+    ratio = 1.0 if abs(hi - 1) < 1e-12 and abs(lo - 1) < 1e-12 else (lo + hi) / 2
+    scaled = "" if ratio == 1 else f", new power x {ratio:.12g}"
     show(
-        f"{dataset}: spectrum of {runs.height} runs chosen at random",
+        f"{dataset}: spectrum of {runs.height} runs chosen at random{scaled}",
         column_diffs(
-            old.join(runs.lazy(), on=index, how="semi"),
-            new.join(runs.lazy(), on=index, how="semi"),
-            keys,
+            old.drop("freq"),
+            new.drop("freq").with_columns(pl.col("pxx") * ratio),
+            [*keys, "nth"],
         ),
     )
 
 
 def hcp_events(dataset: str, legacy: str) -> None:
-    old = pl.read_parquet(EVENTS / f"{legacy}.parquet")
-    new = pl.read_parquet(NEW / f"{dataset}_evs.parquet")
+    old_path, new_path = EVENTS / f"{legacy}.parquet", NEW / f"{dataset}_evs.parquet"
+    if not ready(new_path, old_path, f"{dataset} EVs"):
+        return
+    old, new = pl.read_parquet(old_path), pl.read_parquet(new_path)
     keys = ["sub", "task", "dir", "trial_type"]
     count = (
         old.group_by("task", "dir")
@@ -162,8 +196,11 @@ def hcp_events(dataset: str, legacy: str) -> None:
         .sort("task", "dir")
     )
     show(f"{dataset}: EV rows", count)
-    a = old.sort([*keys, "onset"]).with_columns(i=pl.int_range(pl.len()).over(keys))
-    b = new.sort([*keys, "onset"]).with_columns(i=pl.int_range(pl.len()).over(keys))
+    # Lines in the same order in both: some files repeat an onset on several
+    # lines with different durations.
+    order = [*keys, "onset", "duration"]
+    a = old.sort(order).with_columns(i=pl.int_range(pl.len()).over(keys))
+    b = new.sort(order).with_columns(i=pl.int_range(pl.len()).over(keys))
     show(
         f"{dataset}: EVs of the same file and line",
         column_diffs(a.lazy(), b.lazy(), [*keys, "i"]),
@@ -186,20 +223,23 @@ def main() -> None:
         ("abcc", "abcc_spectrum", BIDS),
     ]:
         spectrum(dataset, legacy, index)
-    runs = pl.read_parquet(NEW / "abcc_runs.parquet")
-    show("abcc: runs table", runs.group_by("status").len())
+    runs = NEW / "abcc_runs.parquet"
+    if runs.exists():
+        show("abcc: runs table", pl.read_parquet(runs).group_by("status").len())
     for dataset, legacy in [
         ("hcpa", "HCPAgingRec"),
         ("hcpd", "HCPDevelopmentRec"),
         ("hcpya", "human-connectome-project-openaccess"),
     ]:
         hcp_events(dataset, legacy)
-    # The legacy events are ABCD's; the new ones are ABCC's.
-    abcc = pl.read_parquet(NEW / "abcc_events.parquet")
-    show(
-        "abcc events by task and trial type",
-        abcc.group_by("task", "trial_type").len().sort("task", "trial_type"),
-    )
+    # The legacy events are ABCD's and the new ones ABCC's, so the new ones
+    # are only summarized.
+    if ready(NEW / "abcc_events.parquet", EVENTS / "abcd.parquet", "abcc events"):
+        abcc = pl.read_parquet(NEW / "abcc_events.parquet")
+        show(
+            "abcc events by task and trial type",
+            abcc.group_by("task", "trial_type").len().sort("task", "trial_type"),
+        )
 
 
 if __name__ == "__main__":
