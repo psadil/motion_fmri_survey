@@ -140,23 +140,66 @@ nda_session_reports <- function(package_list, root) {
   files
 }
 
+# The columns of the session reports that the scan order needs.
+SESSION_REPORT_COLUMNS <- c(
+  "Scan Type",
+  "Series Description",
+  "Acquisition Time",
+  "Percent Complete",
+  "CDB_Description",
+  "Session Day"
+)
+
+# One session report, every column as text, with its path as sub.
+read_session_report <- function(path) {
+  readr::read_csv(
+    path,
+    id = "sub",
+    col_types = readr::cols(.default = readr::col_character()),
+    lazy = FALSE,
+    progress = FALSE
+  )
+}
+
+# Stop if a report lacks a column that the scan order needs. Warn about
+# columns that only some reports have, naming them with the number of reports
+# that have each: the scan order does not use them.
+check_session_reports <- function(reports) {
+  n <- table(unlist(purrr::map(reports, names)))
+  missing <- setdiff(SESSION_REPORT_COLUMNS, names(n)[n == length(reports)])
+  if (length(missing) > 0) {
+    have <- as.integer(n[missing])
+    have[is.na(have)] <- 0L
+    counts <- paste0(missing, " (in ", have, " of ", length(reports), ")")
+    stop(
+      "Session reports without columns that the scan order needs: ",
+      paste(counts, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  uneven <- n[n < length(reports)]
+  if (length(uneven) > 0) {
+    warning(
+      "Columns in only some of the ",
+      length(reports),
+      " session reports: ",
+      paste0(names(uneven), " (", uneven, ")", collapse = ", "),
+      call. = FALSE
+    )
+  }
+  reports
+}
+
 # Each HCP Lifespan fMRI run's order among the participant's runs of the task
 # (scan), from the session reports. Moved from get_hcpad_ses() in R/hcp.R,
 # which read local copies of the reports with the column types that readr
-# guessed. Here every column is read as text, in chunks (more files than the
-# usual limit on open files are read at once otherwise), and the acquisition
-# time, which orders the runs, is parsed as readr parsed it there.
+# guessed. Here every column is read as text, and the acquisition time, which
+# orders the runs, is parsed as readr parsed it there. Each report is read on
+# its own and the reports are combined by column name, because their columns
+# can differ: on JHPCE one HCPD report has 24 columns and the others 23.
 hcp_lifespan_scan_order <- function(files) {
-  split(files, (seq_along(files) - 1L) %/% 200L) |>
-    purrr::map(function(chunk) {
-      readr::read_csv(
-        chunk,
-        id = "sub",
-        col_types = readr::cols(.default = readr::col_character()),
-        lazy = FALSE,
-        progress = FALSE
-      )
-    }) |>
+  purrr::map(files, read_session_report) |>
+    check_session_reports() |>
     dplyr::bind_rows() |>
     dplyr::mutate(`Acquisition Time` = readr::parse_time(`Acquisition Time`)) |>
     dplyr::filter(stringr::str_detect(`Scan Type`, "fMRI$")) |>
