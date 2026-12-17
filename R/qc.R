@@ -446,71 +446,6 @@ get_cor_by_thresh <- function(d, timeseries_src, type_id, window_width = 150) {
     ))
 }
 
-get_cor_by_thresh_summary <- function(
-  d,
-  real,
-  timeseries_src,
-  gold_window = 180
-) {
-  sub_id <- unique(d$sub)
-  type_id <- unique(d$type)
-  checkmate::assert_numeric(sub_id, len = 1)
-  checkmate::assert_character(type_id, len = 1)
-
-  gold0 <- real |>
-    dplyr::filter(sub == sub_id) |>
-    dplyr::slice_min(
-      order_by = framewise_displacement,
-      n = gold_window,
-      with_ties = FALSE,
-      by = filtered
-    )
-
-  gold_f <- get_cor_by_thresh(
-    d = dplyr::filter(gold0, filtered),
-    timeseries_src = timeseries_src,
-    window_width = gold_window,
-    type_id = type_id
-  )
-  gold_nf <- get_cor_by_thresh(
-    d = dplyr::filter(gold0, !filtered),
-    timeseries_src = timeseries_src,
-    window_width = gold_window,
-    type_id = type_id
-  )
-
-  gold <- dplyr::bind_rows(gold_f, gold_nf) |>
-    dplyr::select(-max_fd, -iter, -window_start)
-
-  power <- readr::read_csv(
-    "data/power_2011.csv",
-    col_select = c("X", "Y", "Z"),
-    show_col_types = FALSE
-  ) |>
-    dist() |>
-    as.matrix() |>
-    corrr::as_cordf() |>
-    corrr::shave() |>
-    corrr::stretch(na.rm = TRUE) |>
-    dplyr::filter(dplyr::between(r, 30, 50)) |>
-    dplyr::select(-r) |>
-    dplyr::mutate(dplyr::across(tidyselect::everything(), as.integer))
-
-  d |>
-    dplyr::semi_join(power, by = dplyr::join_by(x, y)) |>
-    dplyr::left_join(gold, by = dplyr::join_by(sub, x, y, type, filtered)) |>
-    dplyr::mutate(dplyr::across(tidyselect::starts_with("r."), atanh)) |>
-    dplyr::summarise(
-      avg = mean(r.x - r.y),
-      mse = mean((r.x - r.y)^2),
-      mad = mad(r.x - r.y),
-      product_moment_cor = cor(r.x, r.y),
-      rank_cor = cor(r.x, r.y, method = "spear"),
-      v = var(r.x - r.y),
-      .by = c(sub, filtered, window_start, max_fd, iter, type)
-    )
-}
-
 get_cor_by_thresh2 <- function(d, timeseries_src, type_id, window_width = 150) {
   n_tr <- dplyr::n_distinct(d$t)
   sub_id <- unique(d$sub)
@@ -550,64 +485,6 @@ get_cor_by_thresh2 <- function(d, timeseries_src, type_id, window_width = 150) {
       c(x, y),
       ~ stringr::str_remove(.x, "niftispheresmasker") |> as.integer()
     ))
-}
-
-get_cor_by_thresh_summary2 <- function(d, real, timeseries_src) {
-  sub_id <- unique(d$sub)
-  type_id <- unique(d$type)
-
-  if (length(sub_id) == 0) {
-    return(tibble::tibble())
-  }
-
-  checkmate::assert_numeric(sub_id, len = 1)
-  checkmate::assert_character(type_id, len = 1)
-
-  full <- real |> dplyr::filter(sub == sub_id)
-
-  gold_f <- get_cor_by_thresh(
-    d = dplyr::filter(full, filtered),
-    timeseries_src = timeseries_src,
-    window_width = dplyr::n_distinct(full$t),
-    type_id = type_id
-  )
-  gold_nf <- get_cor_by_thresh(
-    d = dplyr::filter(full, !filtered),
-    timeseries_src = timeseries_src,
-    window_width = dplyr::n_distinct(full$t),
-    type_id = type_id
-  )
-
-  gold <- dplyr::bind_rows(gold_f, gold_nf) |>
-    dplyr::select(-max_fd, -iter, -window_start)
-
-  power <- readr::read_csv(
-    "data/power_2011.csv",
-    col_select = c("X", "Y", "Z"),
-    show_col_types = FALSE
-  ) |>
-    dist() |>
-    as.matrix() |>
-    corrr::as_cordf() |>
-    corrr::shave() |>
-    corrr::stretch(na.rm = TRUE) |>
-    dplyr::filter(dplyr::between(r, 30, 50)) |>
-    dplyr::select(-r) |>
-    dplyr::mutate(dplyr::across(tidyselect::everything(), as.integer))
-
-  d |>
-    dplyr::semi_join(power, by = dplyr::join_by(x, y)) |>
-    dplyr::left_join(gold, by = dplyr::join_by(sub, x, y, type, filtered)) |>
-    dplyr::mutate(dplyr::across(tidyselect::starts_with("r."), atanh)) |>
-    dplyr::summarise(
-      avg = mean(r.x - r.y),
-      mse = mean((r.x - r.y)^2),
-      mad = mad(r.x - r.y),
-      product_moment_cor = cor(r.x, r.y),
-      rank_cor = cor(r.x, r.y, method = "spear"),
-      v = var(r.x - r.y),
-      .by = c(sub, filtered, window_end, max_fd, iter, type)
-    )
 }
 
 get_mac_prep <- function(d, timeseries_src, type_id) {

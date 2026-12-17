@@ -102,7 +102,7 @@ The motion groups' accuracies are compared with a permutation test that refits t
 
 Section A.9 refits both groups' models (N = 600, 58 min) with mean framewise displacement adjusted in one of two ways, each estimated within every training set and applied to its test set. `--covariates age sex fd` regresses it from the phenotypes along with age and sex. `--feature-covariates fd` removes its slope from each connectivity feature and keeps each feature's mean, because the models have no intercept and their features are not centered. Both scripts write these settings as columns. They refuse to write adjusted results into the main analysis's folders, and they refuse to add results with other settings to a folder. These runs are small enough to do locally; they read `data/fc` and the Gram matrix that the permutation pilot saved.
 
-1. Fit the 50 splits for each adjustment (a few minutes), then read the logs. In the `fdconn` logs, `max_dropped` should be 1: removing the slope leaves the Gram matrix one direction short of full rank, and the fit drops that direction. Results from before the inner loop re-estimated the adjustments are in `data/archive/outer-adjust`; the scripts refuse to add new results to folders that hold them.
+1. Fit the 50 splits for each adjustment (a few minutes), then read the logs. In the `fdconn` logs, `max_dropped` should be 1: removing the slope leaves the Gram matrix one direction short of full rank, and the fit drops that direction.
 
    ```bash
    PY=.pixi/envs/models/bin/python
