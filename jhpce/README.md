@@ -71,18 +71,19 @@ ms.
 
 ## Using the outputs on the Mac
 
-The manuscript project reads `data/derived/`. Until the JHPCE outputs exist,
-`pixi run Rscript jhpce/bootstrap_legacy.R` fills it from the legacy files on
-the Mac (mostly links), which reproduces the earlier results. To switch to
-the JHPCE outputs, move that folder aside, copy the outputs over (for
-instance with rsync from JHPCE's `data/derived/`), and compare them with the
-legacy files:
+The manuscript project reads `data/derived/`. Copy the outputs there from
+JHPCE's `data/derived/`, for instance with rsync, then run the manuscript
+pipeline as usual.
 
-```bash
-pixi run python jhpce/compare_derived.py data/derived
-```
-
-Then run the manuscript pipeline as usual.
+The first full run's outputs (December 2026) were compared with the legacy
+files they replace and matched them to within 1e-12, except where HCPA and
+HCPD now use their acquired TR (0.8 s rather than 0.72 s), which moves their
+notch cutoffs and rescales their spectra. ABCC's motion, which had no legacy
+file, matched the XCP-D files. The legacy scripts named in this project's
+comments (data/events/, and data/motion/'s scripts for the HCP datasets and
+ABCC), the comparison script and the script that linked the legacy files
+into `data/derived/` were then removed; see
+`git log -- data/events data/motion jhpce/compare_derived.py jhpce/bootstrap_legacy.R`.
 
 ## Settings
 

@@ -245,9 +245,9 @@ Summary of Parameters Used for Notch Filtering. Each entry indicates the average
 <!-- NOTE FOR AUTHORS (not rendered): the entries of this table come from R/spectrum.R get_limits
 (multitaper spectra, per-scan peaks in 0.15-0.6 Hz, median/Q3 across scans), not from the cutoffs
 that were applied (periodogram peaks, participant medians; jhpce/python/survey_ingest/motion.py,
-saved in data/derived/<dataset>_notch.parquet). The HCPA/HCPD rows use their acquired TR (0.8 s)
-once data/derived/ holds the jhpce project's outputs. The legacy files, which
-jhpce/bootstrap_legacy.R links in, used 0.72 s, which put those rows about 11% too high
+saved in data/derived/<dataset>_notch.parquet). The HCPA/HCPD rows use their acquired TR (0.8 s),
+as do the jhpce project's outputs in data/derived/. The legacy files used 0.72 s,
+which put those rows about 11% too high
 (HCPA 0.31-0.36 Hz, about 0.28-0.33 at 0.8 s; HCPD 0.36-0.42, about 0.32-0.37). See
 responses_review.md (#4). -->
 

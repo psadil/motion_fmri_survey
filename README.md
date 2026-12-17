@@ -17,7 +17,7 @@ pixi run Rscript -e 'targets::tar_make()'
 ## Reproducing Results
 
 ### Gather Motion and Events
-The motion, spectra and events of HCPA, HCPD, HCPYA, SpaceTop and ABCC come from a second targets project, run on JHPCE, which writes `data/derived/` (see jhpce/README.md). It replaces the scripts in data/motion and data/events. UKB's motion and spectra remain the files in `data/motion/derivatives`. To run the manuscript pipeline before the JHPCE outputs are on hand, fill `data/derived/` from the legacy files with `pixi run Rscript jhpce/bootstrap_legacy.R`.
+The motion, spectra and events of HCPA, HCPD, HCPYA, SpaceTop and ABCC come from a second targets project, run on JHPCE, which writes `data/derived/` (see jhpce/README.md). It replaced the scripts that made the earlier files for those datasets, which were removed once its outputs matched them. UKB's motion and spectra remain the files in `data/motion/derivatives`, made by the scripts in data/motion (see data/motion/README.md).
 
 ### Model performance (HCPYA)
 

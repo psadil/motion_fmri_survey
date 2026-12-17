@@ -34,6 +34,8 @@ figures
 /.luarc.json
 data/motion/sourcedata
 **/**pycache**
+# the manuscript project's targets store, local to each machine
+/_targets/
 # jhpce targets project: its store, batch files and SLURM logs hold
 # participant IDs
 jhpce/_targets/
