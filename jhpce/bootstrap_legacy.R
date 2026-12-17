@@ -89,6 +89,14 @@ if (!exists_already("hcpya_evs.parquet")) {
   message("wrote ", file.path(derived, "hcpya_evs.parquet"), ": ", nrow(evs), " rows")
 }
 
+# HCPYA scan order, from the repository's former copy of the session
+# summaries (the jhpce project reads them on JHPCE).
+if (!exists_already("hcpya_scans.parquet")) {
+  csvs <- Sys.getenv("SURVEY_HCPYA_SESSIONS", "data/sessionSummaryCSV_1200Release")
+  write_parquet_atomic(hcpya_scan_order(csvs), file.path(derived, "hcpya_scans.parquet"))
+  message("wrote ", file.path(derived, "hcpya_scans.parquet"))
+}
+
 # ABCC motion, read by the same Python as on JHPCE.
 if (!exists_already("abcc.parquet")) {
   root <- "data/abcc-4-0-0"

@@ -118,6 +118,60 @@ read_hcpya_sessions <- function(root) {
     )
 }
 
+# Each 3T fMRI run's session and its order among the participant's runs of
+# the task (scan), from the session summary CSVs in dir. Moved from get_hcp()
+# in R/hcp.R, which reads the result (data/derived/hcpya_scans.parquet), so
+# that the manuscript project needs no copy of the CSVs.
+hcpya_scan_order <- function(dir) {
+  files <- file.path(dir, list.files(dir, pattern = "^\\d{6}\\.csv$"))
+  if (length(files) == 0) {
+    stop("No session summary CSVs in ", dir, call. = FALSE)
+  }
+  split(files, (seq_along(files) - 1L) %/% 200L) |>
+    purrr::map(function(chunk) {
+      suppressWarnings(readr::read_csv(
+        chunk,
+        id = "sub",
+        col_types = readr::cols(.default = readr::col_character()),
+        lazy = FALSE,
+        progress = FALSE
+      ))
+    }) |>
+    dplyr::bind_rows() |>
+    dplyr::mutate(`Acquisition Time` = readr::parse_time(`Acquisition Time`)) |>
+    dplyr::filter(stringr::str_detect(`Scan Type`, "fMRI$")) |>
+    dplyr::filter(stringr::str_detect(
+      `Scan Description`,
+      "MOVIE|RET",
+      TRUE
+    )) |>
+    dplyr::mutate(
+      sub = stringr::str_extract(basename(sub), "[[:digit:]]{6}"),
+      task = stringr::str_extract(
+        `Scan Description`,
+        "WM|REST|LANGUAGE|SOCIAL|GAMBLING|EMOTION|MOTOR|RELATIONAL"
+      ) |>
+        stringr::str_to_lower(),
+      run = dplyr::case_when(
+        stringr::str_detect(`Scan Description`, "REST1") ~ 1L,
+        stringr::str_detect(`Scan Description`, "REST2") ~ 2L,
+        TRUE ~ 1L,
+      ),
+      ped = stringr::str_extract(`Scan Description`, "(?<=_)(RL|LR|AP|PA)"),
+      `Session Day` = stringr::str_extract(`Session Day`, "[[:digit:]]")
+    ) |>
+    dplyr::filter(stringr::str_detect(ped, "A|P", TRUE)) |>
+    dplyr::mutate(
+      scan = rank(`Acquisition Time`),
+      .by = c(sub, task, `Session Day`)
+    ) |>
+    dplyr::mutate(
+      scan = scan + 2 * (as.integer(factor(`Session Day`)) - 1),
+      .by = c(sub, task)
+    ) |>
+    dplyr::select(sub, task, run, ped, ses = `Session Day`, scan)
+}
+
 # Two runs that are on disk but missing from the session summaries; the
 # legacy script (data/motion/hcp.py) assigned their sessions by hand. See
 # https://wiki.humanconnectome.org/docs/HCP%20Data%20Release%20Updates%20Known%20Issues%20and%20Planned%20fixes.html

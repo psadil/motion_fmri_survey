@@ -50,6 +50,7 @@ list(
     format = "file"
   ),
   tar_target(spacetop, get_spacetop(spacetop_source), deployment = "main"),
+  tar_target(hcpya_scans_src, "data/derived/hcpya_scans.parquet", format = "file"),
   tar_target(
     hcpya_source,
     "data/derived/hcpya.parquet",
@@ -67,7 +68,7 @@ list(
   ),
   tar_target(
     hcpya,
-    get_hcp(hcpya_source, hcpya_exclusion),
+    get_hcp(hcpya_source, hcpya_exclusion, scans = hcpya_scans_src),
     deployment = "main"
   ),
   tar_target(

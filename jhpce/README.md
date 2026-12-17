@@ -21,6 +21,7 @@ and every package come from the repository's pixi environment.
 | `<ds>_notch.parquet` | the notch filter's band for each task, as applied |
 | `<ds>_runs.parquet` (and abcc) | one row per run in the file list: rows read, status `ok` or `missing` |
 | `<ds>_spectrum.parquet` (and abcc) | multitaper spectrum of each motion parameter of each run |
+| `hcpya_scans.parquet` | each HCPYA run's session and its order among the participant's runs of the task, from the session summary CSVs |
 | `abcc.parquet` | XCP-D's motion files, which already include framewise displacement and filtered parameters |
 | `hcpa_evs`, `hcpd_evs`, `hcpya_evs` | HCP EV files, one row per line |
 | `abcc_events.parquet` | ABCC task events (`rawdata/.../*_events.tsv`) |

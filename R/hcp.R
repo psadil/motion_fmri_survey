@@ -1,4 +1,4 @@
-get_hcp <- function(src, exclusion = NULL) {
+get_hcp <- function(src, exclusion = NULL, scans = NULL) {
   d <- arrow::open_dataset(src) |>
     dplyr::filter(t > 0) |>
     dplyr::collect() |>
@@ -24,45 +24,9 @@ get_hcp <- function(src, exclusion = NULL) {
     do_casting()
 
   if (stringr::str_detect(src, "hcpya")) {
-    out <- readr::read_csv(
-      fs::dir_ls(
-        here::here("data/sessionSummaryCSV_1200Release"),
-        glob = "*csv"
-      ),
-      id = "sub",
-      show_col_types = FALSE
-    ) |>
-      dplyr::filter(stringr::str_detect(`Scan Type`, "fMRI$")) |>
-      dplyr::filter(stringr::str_detect(
-        `Scan Description`,
-        "MOVIE|RET",
-        TRUE
-      )) |>
-      dplyr::mutate(
-        sub = stringr::str_extract(sub, "[[:digit:]]{6}"),
-        task = stringr::str_extract(
-          `Scan Description`,
-          "WM|REST|LANGUAGE|SOCIAL|GAMBLING|EMOTION|MOTOR|RELATIONAL"
-        ) |>
-          stringr::str_to_lower(),
-        run = dplyr::case_when(
-          stringr::str_detect(`Scan Description`, "REST1") ~ 1L,
-          stringr::str_detect(`Scan Description`, "REST2") ~ 2L,
-          TRUE ~ 1L,
-        ),
-        ped = stringr::str_extract(`Scan Description`, "(?<=_)(RL|LR|AP|PA)"),
-        `Session Day` = stringr::str_extract(`Session Day`, "[[:digit:]]")
-      ) |>
-      dplyr::filter(stringr::str_detect(ped, "A|P", TRUE)) |>
-      dplyr::mutate(
-        scan = rank(`Acquisition Time`),
-        .by = c(sub, task, `Session Day`)
-      ) |>
-      dplyr::mutate(
-        scan = scan + 2 * (as.integer(factor(`Session Day`)) - 1),
-        .by = c(sub, task)
-      ) |>
-      dplyr::select(sub, task, run, ped, ses = `Session Day`, scan) |>
+    # Each run's session and its order among the participant's runs of the
+    # task (scan), from the session summaries (jhpce/R/manifests.R).
+    out <- arrow::read_parquet(scans) |>
       dplyr::right_join(
         dplyr::select(d, -ses),
         by = dplyr::join_by(sub, task, ped, run)

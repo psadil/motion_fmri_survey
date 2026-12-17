@@ -113,6 +113,21 @@ list(
   ),
   tar_target(hcpya_run_list, hcpya_runs(hcpya_sessions), deployment = "main"),
   tar_target(
+    hcpya_scans,
+    {
+      out <- derived_file("hcpya_scans")
+      write_parquet_atomic(
+        hcpya_scan_order(
+          file.path(ROOTS$hcpya, "sourcedata", "sessionSummaryCSV_1200Release")
+        ),
+        out
+      )
+      out
+    },
+    format = "file",
+    deployment = "main"
+  ),
+  tar_target(
     manifest_hcpya,
     hcpya_motion(hcpya_run_list, ROOTS$hcpya),
     deployment = "main"
