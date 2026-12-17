@@ -51,12 +51,12 @@ and every package come from the repository's pixi environment.
    ```
 
    That job runs targets' main process for up to three days; crew submits up
-   to 50 workers as further SLURM jobs (8 GB, 4 hours each). If the job ends
-   before the pipeline does, submit it again: finished targets are skipped.
-   Workers connect to the main job without TLS, because crew's TLS turns
-   away workers that start together (see `jhpce/R/controllers.R`); the
-   tasks, which name the files to read and write, cross JHPCE's internal
-   network unencrypted.
+   to 50 workers as further SLURM jobs (8 GB, 4 hours each). All of them run
+   on Intel nodes. If the job ends before the pipeline does, submit it again:
+   finished targets are skipped. Workers connect to the main job without
+   TLS, because crew's TLS turns away workers that start together (see
+   `jhpce/R/controllers.R`); the tasks, which name the files to read and
+   write, cross JHPCE's internal network unencrypted.
 4. Follow it with `squeue -u $USER`, the logs in `jhpce/logs/`
    (`ingest-<job>` for the main job, `worker-<array job>_<index>` for each
    worker), or
@@ -96,7 +96,7 @@ Environment variables, read when the pipeline starts (`jhpce/R/config.R`):
 | `SURVEY_TR_HCP_LIFESPAN` | `0.8` | TR of HCPA and HCPD; `0.72` reproduces the legacy files |
 | `SURVEY_CONTROLLER` | `slurm` | `local` runs workers on the current machine |
 | `SURVEY_PARTITION`, `SURVEY_WORKERS`, `SURVEY_WORKER_MEMORY`, `SURVEY_WORKER_MINUTES` | `shared`, 50, 8, 240 | SLURM workers |
-| `SURVEY_SLURM_CONSTRAINT` | none | node constraint for the workers, such as `intel` if they fail with `Illegal instruction` (as `tools/make_hcp_fc.py` did on other nodes); add `--constraint` to the `sbatch` call for the main job too |
+| `SURVEY_SLURM_CONSTRAINT` | `intel` | node feature the workers need, `none` for any node; Intel because code can fail with `Illegal instruction` on other nodes (as `tools/make_hcp_fc.py` did). The main job asks for Intel nodes in `jhpce/run.sbatch` |
 
 The legacy files processed HCPA and HCPD with HCPYA's TR (0.72 s), but both
 were acquired at 0.8 s. At 0.8 s their spectra's frequencies are 0.9 times

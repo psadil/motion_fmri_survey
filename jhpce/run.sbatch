@@ -1,6 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=survey-ingest
 #SBATCH --partition=shared
+#SBATCH --constraint=intel
 #SBATCH --mem=16G
 #SBATCH --cpus-per-task=2
 #SBATCH --time=3-00:00:00
@@ -13,8 +14,9 @@
 #   sbatch jhpce/run.sbatch
 #
 # This job runs targets' main process; crew submits the workers as further
-# SLURM jobs (jhpce/R/controllers.R). It can be stopped and resubmitted:
-# finished targets are skipped. See jhpce/README.md.
+# SLURM jobs (jhpce/R/controllers.R). Both run on Intel nodes: code can fail
+# with "Illegal instruction" on other nodes. The job can be stopped and
+# resubmitted: finished targets are skipped. See jhpce/README.md.
 
 set -euo pipefail
 

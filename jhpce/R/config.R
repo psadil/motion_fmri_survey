@@ -47,9 +47,14 @@ SLURM <- list(
   workers = as.integer(survey_env("SURVEY_WORKERS", "50")),
   memory_gigabytes = as.numeric(survey_env("SURVEY_WORKER_MEMORY", "8")),
   time_minutes = as.integer(survey_env("SURVEY_WORKER_MINUTES", "240")),
-  # For instance "intel", if a package fails with "Illegal instruction" on
-  # other nodes (as tools/make_hcp_fc.py did; see README.md).
-  constraint = survey_env("SURVEY_SLURM_CONSTRAINT", ""),
+  # The node feature workers need: Intel by default, like the main job
+  # (jhpce/run.sbatch), since code can fail with "Illegal instruction" on
+  # other nodes (as tools/make_hcp_fc.py did). "none" allows any node.
+  constraint = sub(
+    "^none$",
+    "",
+    survey_env("SURVEY_SLURM_CONSTRAINT", "intel")
+  ),
   log_dir = survey_env("SURVEY_LOGS", "jhpce/logs")
 )
 # "slurm" on JHPCE; "local" runs the workers on this machine (for tests).
