@@ -22,6 +22,17 @@ ROOTS <- list(
   abcc = survey_env("SURVEY_ROOT_ABCC", "/dcs04/smart/data/abcc-4-0-0")
 )
 
+# Where the tables that are copied to data/derived/ (jhpce/R/participants.R)
+# are, when they are not in a dataset's folder above. HCPYA's open-access and
+# restricted tables, both downloaded from ConnectomeDB, are kept with the
+# restricted data.
+TABLE_ROOTS <- list(
+  hcpya = survey_env(
+    "SURVEY_ROOT_HCPYA_TABLES",
+    "/dcs07/smart/data/human-connectome-project-restricted"
+  )
+)
+
 # The files that the manuscript project reads.
 DERIVED <- survey_env("SURVEY_DERIVED", "data/derived")
 # Intermediate files, one per batch of runs.

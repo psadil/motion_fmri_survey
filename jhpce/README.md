@@ -2,16 +2,21 @@
 
 A second targets project (`jhpce/_targets.R`, store `jhpce/_targets`) that
 reads the motion and event files of HCPA, HCPD, HCPYA, SpaceTop and ABCC where
-they are stored on JHPCE, and writes the files that the manuscript project
-(`_targets.R`) reads to `data/derived/`. It replaces the hand-run scripts in
-`data/motion` and `data/events`. UKB, the MAC timeseries and MRIQC stay frozen
-inputs of the manuscript project: their raw data are not on JHPCE.
+they are stored on JHPCE, along with those datasets' tables of participant
+information (SpaceTop's from OpenNeuro), and writes the files that the
+manuscript project (`_targets.R`) reads to `data/derived/`. It replaces the
+hand-run scripts in `data/motion` and `data/events`, and the copies of the
+tables that the manuscript project read from `data/`. The manuscript
+project's other inputs stay on the Mac: UKB, the MAC timeseries and MRIQC,
+whose raw data are not on JHPCE, the exclusion lists in `data/exclusion/`,
+and the outputs of the prediction models (`tools/`).
 
 The numerical steps run in Python (`jhpce/python/survey_ingest`), through
 reticulate: reading the motion files, the respiratory peak and notch filter
 (pymrimisc), framewise displacement and the multitaper spectra (nitime).
-Reading event files, file lists and batching are in R (`jhpce/R`). R, Python
-and every package come from the repository's pixi environment.
+Reading event files and tables, file lists and batching are in R
+(`jhpce/R`). R, Python and every package come from the repository's pixi
+environment.
 
 ## Outputs (`data/derived/`)
 
@@ -25,6 +30,19 @@ and every package come from the repository's pixi environment.
 | `abcc.parquet` | XCP-D's motion files, which already include framewise displacement and filtered parameters |
 | `hcpa_evs`, `hcpd_evs`, `hcpya_evs` | HCP EV files, one row per line |
 | `abcc_events.parquet` | ABCC task events (`rawdata/.../*_events.tsv`) |
+| `abcc_phenotype/` | the ABCC phenotype tables that the manuscript reads (21 of `rawdata/phenotype/`), copied as they are |
+| `hcpa_scans.parquet`, `hcpd_scans.parquet` | each HCPA and HCPD run's order among the participant's runs of the task, from the session reports |
+| `hcpa_ndar_subject01.txt`, `hcpa_vitals01.txt` (and hcpd) | NDA's demographics and vitals tables, copied as they are |
+| `hcpya_unrestricted.csv`, `hcpya_restricted.csv` | HCPYA's open-access and restricted tables (ConnectomeDB downloads), copied as they are |
+| `spacetop_participants.tsv` | SpaceTop's `participants.tsv`, downloaded from OpenNeuro (ds005256, version 1.1.0) |
+
+The copies keep their sources' modification times, so copying the outputs
+again with rsync skips tables that have not changed. SpaceTop's table is
+downloaded once, by the main job, so that job's node needs internet access;
+if the download fails, the rest of the pipeline carries on, and the next run
+tries again. `data/derived/` holds restricted data (HCPYA's restricted table,
+NDA's and ABCC's tables); the repository ignores everything in `data/` that
+it does not list.
 
 ## Running on JHPCE
 
@@ -92,6 +110,7 @@ Environment variables, read when the pipeline starts (`jhpce/R/config.R`):
 | Variable | Default | |
 |---|---|---|
 | `SURVEY_ROOT_HCPA`, `_HCPD`, `_HCPYA`, `_SPACETOP`, `_ABCC` | the JHPCE folders | where each dataset is |
+| `SURVEY_ROOT_HCPYA_TABLES` | `/dcs07/smart/data/human-connectome-project-restricted` | the folder with HCPYA's open-access and restricted tables |
 | `SURVEY_DERIVED` | `data/derived` | outputs |
 | `SURVEY_WORK` | `jhpce/work` | intermediate files, one per batch |
 | `SURVEY_TR_HCP_LIFESPAN` | `0.8` | TR of HCPA and HCPD; `0.72` reproduces the legacy files |
@@ -109,11 +128,12 @@ different frequencies.
 
 Listing folders on DCS storage takes minutes to hours, so the file lists come
 from files that ship with each dataset: NDA's `package_file_metadata.txt.gz`
-(HCPA, HCPD), the session summary CSVs (HCPYA) and the datalad index (SpaceTop,
-rebuilt whenever its commit changes). ABCC ships none and is listed once. The
-lists are not checked against the disk again; a listed file that is missing is
-skipped and marked `missing` in the runs table. After a dataset changes,
-rebuild its list, for example:
+(HCPA, HCPD, which also lists their session reports), the session summary
+CSVs (HCPYA) and the datalad index (SpaceTop, rebuilt whenever its commit
+changes). ABCC ships none and is listed once. The lists are not checked
+against the disk again; a listed file that is missing is skipped and marked
+`missing` in the runs table. After a dataset changes, rebuild its list, for
+example:
 
 ```r
 Sys.setenv(TAR_PROJECT = "jhpce")

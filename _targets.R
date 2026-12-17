@@ -76,7 +76,18 @@ list(
     "data/derived/hcpa.parquet",
     format = "file"
   ),
-  tar_target(hcpa, get_hcp(hcpa_source, hcpa_exclusion), deployment = "main"),
+  # Each HCPA and HCPD run's order among the participant's runs of the task,
+  # from the session reports (jhpce/R/participants.R).
+  tar_target(
+    hcpa_scans_src,
+    "data/derived/hcpa_scans.parquet",
+    format = "file"
+  ),
+  tar_target(
+    hcpa,
+    get_hcp(hcpa_source, hcpa_exclusion, scans = hcpa_scans_src),
+    deployment = "main"
+  ),
   tar_target(
     hcpd_source,
     "data/derived/hcpd.parquet",
@@ -94,15 +105,25 @@ list(
     format = "file"
   ),
   tar_target(hcpa_exclusion, get_hcp_ls_exclusion_by_other(hcpa_exclusion_src)),
-  tar_target(hcpd, get_hcp(hcpd_source, hcpd_exclusion)),
+  tar_target(
+    hcpd_scans_src,
+    "data/derived/hcpd_scans.parquet",
+    format = "file"
+  ),
+  tar_target(
+    hcpd,
+    get_hcp(hcpd_source, hcpd_exclusion, scans = hcpd_scans_src)
+  ),
   # The ABCC runs that the jhpce project read, as their XCP-D motion files
   # (src) relative to the ABCC folder.
   tar_target(abcd_runs_src, "data/derived/abcc_runs.parquet", format = "file"),
   tar_target(abcd_source, read_abcc_sources(abcd_runs_src), format = "qs"),
   tar_target(abcd_motion_src, "data/derived/abcc.parquet", format = "file"),
+  # The ABCC phenotype tables that the manuscript reads, which the jhpce
+  # project copies from ABCC's rawdata/phenotype.
   tar_target(
     abcd_phenotypes,
-    "data/abcc-4-0-0/rawdata/phenotype",
+    "data/derived/abcc_phenotype",
     format = "file"
   ),
   tar_target(
@@ -144,32 +165,59 @@ list(
     deployment = "main"
   ),
   tar_target(ukb_demographics, get_ukb_demographics(ukb_beh)),
+  # HCPYA's open-access and restricted tables (ConnectomeDB downloads), which
+  # the jhpce project copies.
   tar_target(
     hcpya_unrestricted,
-    "data/unrestricted_martin_2_5_2024_10_18_12.csv",
+    "data/derived/hcpya_unrestricted.csv",
     format = "file"
   ),
   tar_target(
     hcpya_restricted,
-    "data/RESTRICTED_martin_2_5_2024_10_18_28.csv",
+    "data/derived/hcpya_restricted.csv",
     format = "file"
   ),
   tar_target(
     hcpya_demographics,
     get_hcpya_demographics(hcpya_unrestricted, hcpya_restricted, hcpya)
   ),
+  # SpaceTop's participants table, which the jhpce project downloads from
+  # OpenNeuro (ds005256, version 1.1.0).
   tar_target(
     spacetop_demographics_src,
-    "data/participants.tsv",
+    "data/derived/spacetop_participants.tsv",
     format = "file"
   ),
   tar_target(
     spacetop_demographics,
     get_spacetop_demographics(spacetop_demographics_src)
   ),
-  tar_target(hcpd_demographics, get_hcpd_demographics(hcpd)),
-  tar_target(hcpa_demographics, get_hcpa_demographics(hcpa)),
-  tar_target(abcd_demographics, get_abcd_demographics(abcd_source)),
+  # NDA's demographics and vitals tables of HCPD and HCPA, which the jhpce
+  # project copies.
+  tar_target(
+    hcpd_ndar_subject,
+    "data/derived/hcpd_ndar_subject01.txt",
+    format = "file"
+  ),
+  tar_target(hcpd_vitals, "data/derived/hcpd_vitals01.txt", format = "file"),
+  tar_target(
+    hcpd_demographics,
+    get_hcpd_demographics(hcpd, hcpd_ndar_subject, hcpd_vitals)
+  ),
+  tar_target(
+    hcpa_ndar_subject,
+    "data/derived/hcpa_ndar_subject01.txt",
+    format = "file"
+  ),
+  tar_target(hcpa_vitals, "data/derived/hcpa_vitals01.txt", format = "file"),
+  tar_target(
+    hcpa_demographics,
+    get_hcpa_demographics(hcpa, hcpa_ndar_subject, hcpa_vitals)
+  ),
+  tar_target(
+    abcd_demographics,
+    get_abcd_demographics(abcd_source, abcd_phenotypes)
+  ),
   tar_target(
     demographics,
     get_demographics(
@@ -586,7 +634,11 @@ list(
     format = "qs"
   ),
   tar_target(fig_power, make_fig_power(by_run, lost), format = "qs"),
-  tar_target(fig_hcp_psych, make_fig_hcp_psych(by_run), format = "qs"),
+  tar_target(
+    fig_hcp_psych,
+    make_fig_hcp_psych(by_run, hcpya_restricted),
+    format = "qs"
+  ),
   tar_target(timeseries_src, "data/timeseries", format = "file"),
   tar_target(
     ukb_subs,
@@ -692,7 +744,7 @@ list(
   tar_target(icc, get_icc(by_run)),
   tar_target(
     bpm_src,
-    "data/abcc-4-0-0/rawdata/phenotype/mh_t_bpm.parquet",
+    "data/derived/abcc_phenotype/mh_t_bpm.parquet",
     format = "file"
   ),
   tar_target(
@@ -703,7 +755,7 @@ list(
   tar_target(rest_fit, get_rest_fit(by_run, demographics), format = "qs"),
   tar_target(
     mr_y_qc__mot,
-    "data/abcc-4-0-0/rawdata/phenotype/mr_y_qc__mot.parquet",
+    "data/derived/abcc_phenotype/mr_y_qc__mot.parquet",
     format = "file"
   ),
   tar_target(fig_abcc_abcd, plot_abcc_abcd(abcd, mr_y_qc__mot), format = "qs"),

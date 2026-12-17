@@ -157,11 +157,11 @@ read_abcd_phenotype <- function(src) {
   d
 }
 
-get_abcd_demographics <- function(abcd_source) {
+get_abcd_demographics <- function(abcd_source, phenotypes) {
   abcd_subs <- get_abcd_subs_from_srcs(abcd_source)
 
   serial <- read_abcd_phenotype(
-    "data/abcc-4-0-0/rawdata/phenotype/mr_y_adm__info.parquet"
+    fs::path(phenotypes, "mr_y_adm__info.parquet")
   ) |>
     dplyr::select(
       sub,
@@ -179,14 +179,10 @@ get_abcd_demographics <- function(abcd_source) {
       )
     )
 
-  age <- read_abcd_phenotype(
-    "data/abcc-4-0-0/rawdata/phenotype/ab_p_demo.parquet"
-  ) |>
+  age <- read_abcd_phenotype(fs::path(phenotypes, "ab_p_demo.parquet")) |>
     dplyr::select(sub, ses, age = ab_p_demo_age)
 
-  sex <- read_abcd_phenotype(
-    "data/abcc-4-0-0/rawdata/phenotype/ab_g_stc.parquet"
-  ) |>
+  sex <- read_abcd_phenotype(fs::path(phenotypes, "ab_g_stc.parquet")) |>
     dplyr::select(sub, sex = ab_g_stc__cohort_sex) |>
     dplyr::mutate(
       sex = dplyr::recode_values(
@@ -197,9 +193,7 @@ get_abcd_demographics <- function(abcd_source) {
       )
     )
 
-  bmi <- read_abcd_phenotype(
-    "data/abcc-4-0-0/rawdata/phenotype/ph_y_anthr.parquet"
-  ) |>
+  bmi <- read_abcd_phenotype(fs::path(phenotypes, "ph_y_anthr.parquet")) |>
     dplyr::select(
       sub,
       ses,

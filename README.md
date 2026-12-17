@@ -17,7 +17,7 @@ pixi run Rscript -e 'targets::tar_make()'
 ## Reproducing Results
 
 ### Gather Motion and Events
-The motion, spectra and events of HCPA, HCPD, HCPYA, SpaceTop and ABCC come from a second targets project, run on JHPCE, which writes `data/derived/` (see jhpce/README.md). It replaced the scripts that made the earlier files for those datasets, which were removed once its outputs matched them. UKB's motion and spectra remain the files in `data/motion/derivatives`, made by the scripts in data/motion (see data/motion/README.md).
+The motion, spectra and events of HCPA, HCPD, HCPYA, SpaceTop and ABCC, and those datasets' tables of participant information (demographics, ABCC's phenotypes and quality control, the order of the HCP Lifespan runs), come from a second targets project, run on JHPCE, which writes `data/derived/` (see jhpce/README.md). That project also downloads SpaceTop's participants table from OpenNeuro (ds005256, version 1.1.0). It replaced the scripts that made the earlier files for those datasets, which were removed once its outputs matched them. UKB's motion and spectra remain the files in `data/motion/derivatives`, made by the scripts in data/motion (see data/motion/README.md).
 
 ### Model performance (HCPYA)
 

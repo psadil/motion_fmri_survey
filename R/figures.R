@@ -2052,7 +2052,7 @@ make_fig_power <- function(by_run, lost) {
     ggplot2::labs(linetype = "Exclusion\nStrategy")
 }
 
-make_fig_hcp_psych <- function(by_run, base_size = 10) {
+make_fig_hcp_psych <- function(by_run, hcpya_restricted, base_size = 10) {
   splits <- by_run |>
     dplyr::filter(
       task == "rest",
@@ -2067,9 +2067,7 @@ make_fig_hcp_psych <- function(by_run, base_size = 10) {
     ) |>
     dplyr::select(dataset, sub, group, loc)
 
-  toshow2 <- readr::read_csv(
-    "data/human-connectome-project-restricted/RESTRICTED_martin_2_5_2024_10_18_28.csv"
-  ) |>
+  toshow2 <- readr::read_csv(hcpya_restricted) |>
     dplyr::select(
       sub = Subject,
       tidyselect::starts_with("ASR_"),

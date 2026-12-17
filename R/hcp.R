@@ -78,7 +78,9 @@ get_hcp <- function(src, exclusion = NULL, scans = NULL) {
       dplyr::mutate(ses = "1")
     # https://wiki.humanconnectome.org/docs/HCP%20Data%20Release%20Updates%20Known%20Issues%20and%20Planned%20fixes.html
   } else if (stringr::str_detect(src, "hcpa")) {
-    out <- get_hcpad_ses("data/hcpa_sessions") |>
+    # Each run's order among the participant's runs of the task (scan), from
+    # the session reports (jhpce/R/participants.R).
+    out <- arrow::read_parquet(scans) |>
       dplyr::right_join(
         dplyr::select(d, -ses),
         by = dplyr::join_by(sub, task, ped, run)
@@ -87,7 +89,7 @@ get_hcp <- function(src, exclusion = NULL, scans = NULL) {
   } else {
     # https://www-sciencedirect-com.proxy1.library.jhu.edu/science/article/pii/S1053811918318652?via%3Dihub
     # table 1
-    out <- get_hcpad_ses("data/hcpd_sessions") |>
+    out <- arrow::read_parquet(scans) |>
       dplyr::right_join(
         dplyr::select(d, -ses),
         by = dplyr::join_by(sub, task, ped, run)
@@ -102,58 +104,6 @@ get_hcp <- function(src, exclusion = NULL, scans = NULL) {
 
   out |> truncate_to_modal_lengths()
 }
-
-get_hcpad_ses <- function(srcs) {
-  readr::read_csv(
-    fs::dir_ls(here::here(srcs), glob = "*csv", recurse = TRUE),
-    id = "sub",
-    show_col_types = FALSE
-  ) |>
-    dplyr::filter(stringr::str_detect(`Scan Type`, "fMRI$")) |>
-    dplyr::filter(
-      !(is.na(`Percent Complete`) &
-        stringr::str_detect(`Series Description`, "REST"))
-    ) |>
-    dplyr::filter(!(is.na(CDB_Description))) |>
-    dplyr::mutate(
-      sub = stringr::str_extract(sub, "[[:digit:]]{6,7}") |>
-        as.integer() |>
-        as.character(),
-      task = stringr::str_extract(
-        CDB_Description,
-        "REST1a|REST1b|REST2a|REST2b|REST|VISMOTOR|CARIT|FACENAME|EMOTION|GUESSING"
-      ) |>
-        stringr::str_to_lower(),
-      task = dplyr::case_when(
-        task == "rest1a" ~ "resta",
-        task == "rest1b" ~ "restb",
-        task == "rest2a" ~ "resta",
-        task == "rest2b" ~ "restb",
-        stringr::str_detect(task, "rest") ~ "rest",
-        .default = task
-      ),
-      run = dplyr::case_when(
-        stringr::str_detect(CDB_Description, "REST1") ~ 1L,
-        stringr::str_detect(CDB_Description, "REST2") ~ 2L,
-        .default = 1L
-      ),
-      ped = stringr::str_extract(`Series Description`, "(?<=_)(RL|LR|AP|PA)"),
-      `Session Day` = stringr::str_extract(`Session Day`, "[[:digit:]]")
-    ) |>
-    dplyr::mutate(
-      scan = rank(`Acquisition Time`),
-      .by = c(sub, task, `Session Day`)
-    ) |>
-    dplyr::mutate(
-      scan = scan + 2 * (as.integer(factor(`Session Day`)) - 1),
-      .by = c(sub, task)
-    ) |>
-    dplyr::mutate(
-      scan = dplyr::if_else(task == "restb" & scan == 3, 2, scan)
-    ) |>
-    dplyr::select(sub, task, run, ped, ses = `Session Day`, scan)
-}
-
 
 # The HCPYA EV files, as read by the jhpce project (data/derived/hcpya_evs:
 # one row per line of each EV file). path is each file's path below the
@@ -378,10 +328,10 @@ get_bmi_from_vitals <- function(src) {
 }
 
 
-get_hcpa_demographics <- function(hcpa) {
-  vitals <- get_bmi_from_vitals("data/demographics/HCPAgingRec_vitals01.txt")
+get_hcpa_demographics <- function(hcpa, ndar_subject, vitals) {
+  bmi <- get_bmi_from_vitals(vitals)
 
-  read_nda(here::here("data/demographics/HCPAgingRec_ndar_subject01.txt")) |>
+  read_nda(ndar_subject) |>
     dplyr::select(
       sub = src_subject_id,
       age = interview_age,
@@ -390,7 +340,7 @@ get_hcpa_demographics <- function(hcpa) {
       site = site,
       sex = sex
     ) |>
-    dplyr::left_join(vitals) |>
+    dplyr::left_join(bmi) |>
     dplyr::mutate(
       age = age / 12,
       sub = stringr::str_remove(sub, "HCA") |> as.integer() |> as.character()
@@ -399,13 +349,9 @@ get_hcpa_demographics <- function(hcpa) {
     dplyr::semi_join(dplyr::distinct(hcpa, sub))
 }
 
-get_hcpd_demographics <- function(hcpd) {
-  vitals <- get_bmi_from_vitals(
-    "data/demographics/HCPDevelopmentRec_vitals01.txt"
-  )
-  read_nda(here::here(
-    "data/demographics/HCPDevelopmentRec_ndar_subject01.txt"
-  )) |>
+get_hcpd_demographics <- function(hcpd, ndar_subject, vitals) {
+  bmi <- get_bmi_from_vitals(vitals)
+  read_nda(ndar_subject) |>
     dplyr::select(
       sub = src_subject_id,
       age = interview_age,
@@ -414,7 +360,7 @@ get_hcpd_demographics <- function(hcpd) {
       site = site,
       sex = sex
     ) |>
-    dplyr::left_join(vitals) |>
+    dplyr::left_join(bmi) |>
     dplyr::mutate(
       age = age / 12,
       sub = stringr::str_remove(sub, "HCD") |> as.integer() |> as.character()

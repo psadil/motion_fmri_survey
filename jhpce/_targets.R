@@ -11,10 +11,20 @@
 #                              -> spectrum (data/derived/<ds>_spectrum.parquet)
 # ABCC's motion files come from XCP-D with framewise displacement and the
 # filtered parameters already computed, so ABCC skips the notch steps.
+#
+# The tables of participant information that the manuscript project reads
+# (demographics, phenotypes, quality control) are copied to data/derived/ as
+# they are, SpaceTop's is downloaded from OpenNeuro, and the HCP Lifespan
+# session reports are reduced to the order of the runs
+# (jhpce/R/participants.R).
 
 library(targets)
 library(tarchetypes)
 
+# The loop leaves `file` behind as a global, set to the last file, which
+# targets counts as a dependency of read_hcpya_sessions() (whose code names a
+# column file). A file here that sorts after python.R would change it and
+# rerun hcpya_sessions, so new files need names that sort before python.R.
 for (file in list.files("jhpce/R", pattern = "\\.R$", full.names = TRUE)) {
   source(file)
 }
@@ -280,5 +290,75 @@ list(
       format = "file",
       deployment = "main"
     )
+  ),
+
+  # Tables (jhpce/R/participants.R): participant information, copied as it
+  # is (SpaceTop's downloaded), and the order of the HCP Lifespan runs.
+  tar_target(
+    abcc_phenotype_sources,
+    abcc_phenotype_files(ROOTS$abcc),
+    format = "file",
+    deployment = "main"
+  ),
+  tar_target(
+    abcc_phenotype,
+    copy_abcc_phenotype(
+      abcc_phenotype_sources,
+      file.path(DERIVED, "abcc_phenotype")
+    ),
+    format = "file",
+    deployment = "main"
+  ),
+  tar_target(
+    table_sources,
+    unname(TABLE_FILES),
+    format = "file",
+    deployment = "main"
+  ),
+  tar_target(
+    tables,
+    copy_files(table_sources, file.path(DERIVED, names(TABLE_FILES))),
+    format = "file",
+    deployment = "main"
+  ),
+  # Needs internet access. If the download fails, the rest of the pipeline
+  # carries on, and the next run tries again.
+  tar_target(
+    spacetop_participants,
+    download_file(
+      SPACETOP_PARTICIPANTS_URL,
+      file.path(DERIVED, "spacetop_participants.tsv")
+    ),
+    format = "file",
+    deployment = "main",
+    error = "continue"
+  ),
+  tar_target(
+    session_reports_hcpa,
+    nda_session_reports(nda_hcpa, ROOTS$hcpa),
+    deployment = "main"
+  ),
+  tar_target(
+    hcpa_scans,
+    write_parquet_atomic(
+      hcp_lifespan_scan_order(session_reports_hcpa),
+      derived_file("hcpa_scans")
+    ),
+    format = "file",
+    deployment = "main"
+  ),
+  tar_target(
+    session_reports_hcpd,
+    nda_session_reports(nda_hcpd, ROOTS$hcpd),
+    deployment = "main"
+  ),
+  tar_target(
+    hcpd_scans,
+    write_parquet_atomic(
+      hcp_lifespan_scan_order(session_reports_hcpd),
+      derived_file("hcpd_scans")
+    ),
+    format = "file",
+    deployment = "main"
   )
 )

@@ -10,7 +10,6 @@ data/events/derivatives/*
 data/events/*tsv
 !data/ukb-schaefer/*py
 !data/ukb-schaefer/run*
-!data/participants.tsv
 /.quarto/
 index_*
 Untitled*
