@@ -53,6 +53,10 @@ and every package come from the repository's pixi environment.
    That job runs targets' main process for up to three days; crew submits up
    to 50 workers as further SLURM jobs (8 GB, 4 hours each). If the job ends
    before the pipeline does, submit it again: finished targets are skipped.
+   Workers connect to the main job without TLS, because crew's TLS turns
+   away workers that start together (see `jhpce/R/controllers.R`); the
+   tasks, which name the files to read and write, cross JHPCE's internal
+   network unencrypted.
 4. Follow it with `squeue -u $USER`, the logs in `jhpce/logs/`
    (`ingest-<job>` for the main job, `worker-<array job>_<index>` for each
    worker), or

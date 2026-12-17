@@ -38,6 +38,14 @@ survey_controller <- function() {
     workers = SLURM$workers,
     seconds_idle = 300,
     garbage_collection = TRUE,
+    # No TLS. With crew's automatic TLS (crew 1.3.3, mirai 2.7.4, nanonext
+    # 1.10.4), most workers that connect at the same time, as those of a job
+    # array do, fail with "Peer could not be authenticated", and later ones
+    # can fail too: on JHPCE, 50 of 51 failed and the run stalled. Tasks (R
+    # commands and the paths of the files they read and write) and their
+    # results now cross JHPCE's internal network unencrypted; the data stay
+    # on its storage, which the workers read and write themselves.
+    tls = crew::crew_tls(mode = "none"),
     options_cluster = crew.cluster::crew_options_slurm(
       # crew.cluster puts these lines right after its #SBATCH lines.
       script_lines = c(
