@@ -28,12 +28,22 @@ and every package come from the repository's pixi environment.
 
 ## Running on JHPCE
 
-1. Get this repository's current version onto JHPCE (for instance, commit
-   and pull). The project needs none of `data/`; it writes `data/derived/`.
-2. Install the environment from the repository root: `pixi install`. The
-   first install also builds the R packages in `recipes/`, which conda-forge
-   lacks. The lock file is version 7 (written by pixi 0.87); if pixi reports
-   an unsupported lock file or manifest, update it with `pixi self-update`.
+1. Clone this repository on JHPCE, on project storage rather than in your
+   home folder: the outputs in `data/derived/` take about 14 GB, and the
+   batch files in `jhpce/work/` somewhat more. The project needs nothing
+   else from `data/`.
+2. From the repository root, update pixi to the version that wrote
+   `pixi.lock` (0.87.0), then install the environment exactly as locked:
+
+   ```bash
+   pixi self-update --version 0.87.0
+   pixi install --frozen
+   ```
+
+   An older pixi may not read the lock file, and without `--frozen` pixi
+   may solve the environment again rather than install the locked versions.
+   The first install also builds the R packages in `recipes/`, which
+   conda-forge lacks.
 3. Submit the pipeline from the repository root:
 
    ```bash
@@ -43,7 +53,9 @@ and every package come from the repository's pixi environment.
    That job runs targets' main process for up to three days; crew submits up
    to 50 workers as further SLURM jobs (8 GB, 4 hours each). If the job ends
    before the pipeline does, submit it again: finished targets are skipped.
-4. Follow it with `squeue -u $USER`, the logs in `jhpce/logs/`, or
+4. Follow it with `squeue -u $USER`, the logs in `jhpce/logs/`
+   (`ingest-<job>` for the main job, `worker-<array job>_<index>` for each
+   worker), or
 
    ```bash
    pixi run Rscript -e 'Sys.setenv(TAR_PROJECT = "jhpce"); targets::tar_progress_summary()'

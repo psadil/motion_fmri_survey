@@ -68,7 +68,14 @@ def runs_table(manifest: dict, data: str, out: str, index) -> None:
     """
     index = as_list(index)
     runs = as_frame(manifest)
-    counts = pl.scan_parquet(data).group_by(index).agg(n_rows=pl.len()).collect()
+    # Streaming: this runs in the main job, where the in-memory engine would
+    # load the index columns of every frame (15.5 GB for ABCC's 83 million).
+    counts = (
+        pl.scan_parquet(data)
+        .group_by(index)
+        .agg(n_rows=pl.len())
+        .collect(engine="streaming")
+    )
     runs = runs.with_columns(
         pl.col(c).cast(counts.schema[c]) for c in index if c in runs.columns
     )

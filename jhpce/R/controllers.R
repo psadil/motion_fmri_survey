@@ -46,8 +46,10 @@ survey_controller <- function() {
         },
         pixi_activation()
       ),
-      log_output = file.path(SLURM$log_dir, "worker-%A.out"),
-      log_error = file.path(SLURM$log_dir, "worker-%A.err"),
+      # crew.cluster submits workers as job arrays: %A is the array's job ID
+      # and %a the worker's index in it, so each worker has its own logs.
+      log_output = file.path(SLURM$log_dir, "worker-%A_%a.out"),
+      log_error = file.path(SLURM$log_dir, "worker-%A_%a.err"),
       memory_gigabytes_required = SLURM$memory_gigabytes,
       cpus_per_task = 1,
       time_minutes = SLURM$time_minutes,
