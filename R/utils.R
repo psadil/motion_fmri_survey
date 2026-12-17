@@ -243,6 +243,194 @@ bind_datasets <- function(datasets) {
     dplyr::group_by(dataset)
 }
 
+# Rows of the cohort-level figures (make_fig_by_run, make_fig_lost_by_cohort):
+# datasets in the order of the demographics table, then session (for HCPD, age
+# cohort). Single-session datasets get a blank row label. Needs dataset, ses,
+# age, and task columns.
+add_cohort <- function(.data) {
+  ds_levels <- c(
+    hcpya = "HCPYA",
+    ukb = "UKB",
+    hcpd = "HCPD",
+    hcpa = "HCPA",
+    abcd = "ABCD",
+    spacetop = "SpaceTop"
+  )
+  .data |>
+    dplyr::mutate(
+      Dataset = factor(ds_levels[dataset], levels = ds_levels),
+      group = dplyr::case_when(
+        dataset == "hcpd" ~ dplyr::if_else(age < 8, "Age 5-7", "Age 8+"),
+        dataset %in% c("ukb", "spacetop") ~ paste("Session", ses),
+        dataset == "abcd" ~ as.character(ses),
+        .default = ""
+      ),
+      type = dplyr::if_else(stringr::str_detect(task, "rest"), "Rest", "Task")
+    )
+}
+
+# Proportion of runs each regime would exclude, pooled over the runs of each
+# scan type (rest or task) within the cohorts of add_cohort(). Strict flags come
+# from lost_strict2; lenient matches get_lost_lenient (mean FD > mfd_thresh).
+summarise_lost_by_cohort <- function(
+  by_run,
+  lost_strict2,
+  demographics,
+  mfd_thresh = 0.55
+) {
+  by_run |>
+    dplyr::inner_join(
+      lost_strict2,
+      by = dplyr::join_by(dataset, task, ses, sub, scan, filtered)
+    ) |>
+    dplyr::left_join(
+      dplyr::distinct(demographics, dataset, sub, ses, age),
+      by = dplyr::join_by(dataset, sub, ses)
+    ) |>
+    add_cohort() |>
+    dplyr::summarise(
+      n = dplyr::n(),
+      strict = mean(exclude),
+      lenient = mean(loc > mfd_thresh),
+      .by = c(dataset, Dataset, group, type, filtered)
+    )
+}
+
+# Strict-regime exclusion (raw FD) per participant and cohort: k of n runs
+# excluded, with demographics. Cohorts are those of add_cohort(), except that
+# HCPD's age cohorts are pooled (the 5-7 cohort is too small to split by
+# demographics) and so are SpaceTop's sessions (its demographics are recorded
+# once, for session 1, and do not change across sessions).
+summarise_lost_by_person <- function(lost_strict2, demographics) {
+  lost_strict2 |>
+    dplyr::filter(!filtered) |>
+    dplyr::mutate(
+      ses_demo = dplyr::if_else(dataset == "spacetop", "1", as.character(ses))
+    ) |>
+    dplyr::left_join(
+      dplyr::distinct(demographics, dataset, sub, ses, age, sex, bmi) |>
+        dplyr::mutate(ses_demo = as.character(ses), .keep = "unused"),
+      by = dplyr::join_by(dataset, sub, ses_demo)
+    ) |>
+    add_cohort() |>
+    dplyr::mutate(
+      group = dplyr::if_else(dataset %in% c("hcpd", "spacetop"), "", group)
+    ) |>
+    dplyr::summarise(
+      k = sum(exclude),
+      n = dplyr::n(),
+      .by = c(dataset, Dataset, group, sub, age, sex, bmi)
+    ) |>
+    dplyr::filter(!is.na(age), sex %in% c("F", "M")) |>
+    dplyr::mutate(p = k / n, sex = factor(sex, levels = c("F", "M")))
+}
+
+# Three views of how strict exclusion depends on age, BMI, and sex within each
+# cohort of summarise_lost_by_person(), in long form (analysis, Dataset, group,
+# variable, level, est, lo, hi):
+# - rate: mean share of runs excluded within cohort quartiles of age and BMI
+#   and within each sex (participants as units, normal 95% interval)
+# - or: odds ratios from one quasibinomial model with age, BMI, and sex
+#   together (age and BMI per SD within the cohort; male vs. female)
+# - shift: change in the run-weighted mean age and BMI and the percentage of
+#   female participants when excluded runs are dropped, with a 95% interval
+#   from resampling participants
+summarise_lost_demographics <- function(lost_by_person, n_boot = 500) {
+  interval <- function(.d) {
+    dplyr::mutate(.d, lo = pmax(est - 1.96 * se, 0), hi = pmin(est + 1.96 * se, 1))
+  }
+  by_quartile <- function(var) {
+    lost_by_person |>
+      dplyr::filter(!is.na(.data[[var]])) |>
+      dplyr::mutate(
+        level = paste0("Q", dplyr::ntile(.data[[var]], 4)),
+        .by = c(Dataset, group)
+      ) |>
+      dplyr::summarise(
+        est = mean(p),
+        se = sd(p) / sqrt(dplyr::n()),
+        .by = c(Dataset, group, level)
+      ) |>
+      dplyr::mutate(variable = var)
+  }
+  rate <- dplyr::bind_rows(
+    by_quartile("age"),
+    by_quartile("bmi"),
+    lost_by_person |>
+      dplyr::summarise(
+        est = mean(p),
+        se = sd(p) / sqrt(dplyr::n()),
+        .by = c(Dataset, group, sex)
+      ) |>
+      dplyr::mutate(variable = "sex", level = as.character(sex), .keep = "unused")
+  ) |>
+    interval()
+
+  # SpaceTop has no BMI, so its model and shift omit it
+  fit_or <- function(.d, key) {
+    has_bmi <- any(!is.na(.d$bmi))
+    if (has_bmi) {
+      .d <- dplyr::filter(.d, !is.na(bmi))
+    }
+    f <- if (has_bmi) {
+      cbind(k, n - k) ~ scale(age) + scale(bmi) + sex
+    } else {
+      cbind(k, n - k) ~ scale(age) + sex
+    }
+    s <- summary(glm(f, family = quasibinomial(), data = .d))$coefficients
+    tibble::tibble(term = rownames(s), b = s[, 1], se = s[, 2]) |>
+      dplyr::filter(term != "(Intercept)") |>
+      dplyr::mutate(
+        variable = dplyr::case_when(
+          term == "scale(age)" ~ "age",
+          term == "scale(bmi)" ~ "bmi",
+          .default = "sex"
+        ),
+        est = exp(b),
+        lo = exp(b - 1.96 * se),
+        hi = exp(b + 1.96 * se),
+        .keep = "none"
+      )
+  }
+  or <- lost_by_person |>
+    dplyr::group_by(Dataset, group) |>
+    dplyr::group_modify(fit_or) |>
+    dplyr::ungroup()
+
+  shift_once <- function(.d) {
+    wm <- function(x, w) sum(w * x, na.rm = TRUE) / sum(w[!is.na(x)])
+    retained <- .d$n - .d$k
+    c(
+      age = wm(.d$age, retained) - wm(.d$age, .d$n),
+      bmi = if (all(is.na(.d$bmi))) {
+        NA_real_
+      } else {
+        wm(.d$bmi, retained) - wm(.d$bmi, .d$n)
+      },
+      sex = 100 * (wm(.d$sex == "F", retained) - wm(.d$sex == "F", .d$n))
+    )
+  }
+  shift <- lost_by_person |>
+    dplyr::group_by(Dataset, group) |>
+    dplyr::group_modify(function(.d, key) {
+      boots <- replicate(
+        n_boot,
+        shift_once(.d[sample.int(nrow(.d), replace = TRUE), ])
+      )
+      tibble::tibble(
+        variable = rownames(boots),
+        est = shift_once(.d),
+        lo = apply(boots, 1, quantile, 0.025, na.rm = TRUE),
+        hi = apply(boots, 1, quantile, 0.975, na.rm = TRUE)
+      )
+    }) |>
+    dplyr::ungroup() |>
+    dplyr::filter(!is.na(est))
+
+  dplyr::bind_rows(rate = rate, or = or, shift = shift, .id = "analysis") |>
+    dplyr::select(analysis, Dataset, group, variable, level, est, lo, hi)
+}
+
 bind_lost <- function(strict, lenient) {
   dplyr::bind_rows(list(lenient = lenient, strict = strict), .id = "type") |>
     dplyr::select(-n, -n_sub)
@@ -418,9 +606,22 @@ make_demographics_table <- function(by_run, demographics) {
     if (!length(x)) {
       return(NA_character_)
     }
-    q <- round(stats::quantile(x, c(0.5, 0.25, 0.75)), digits)
+    # Fixed decimals, so e.g. 19.0 is not shortened to 19 within a column.
+    q <- formatC(
+      stats::quantile(x, c(0.5, 0.25, 0.75)),
+      format = "f",
+      digits = digits
+    )
     glue::glue("{q[1]} ({q[2]}, {q[3]})")
   }
+  # Participant-level motion: average of run-wise mean FD within each session,
+  # before and after notch filtering (filtered = TRUE).
+  fd <- by_run |>
+    dplyr::summarise(
+      fd = mean(loc[!filtered]),
+      fd_filtered = mean(loc[filtered]),
+      .by = c(dataset, sub, ses)
+    )
   ds_levels <- c(
     hcpya = "HCPYA",
     ukb = "UKB",
@@ -429,8 +630,7 @@ make_demographics_table <- function(by_run, demographics) {
     abcd = "ABCD",
     spacetop = "SpaceTop"
   )
-  demo <- by_run |>
-    dplyr::distinct(sub, ses, dataset) |>
+  demo <- fd |>
     dplyr::left_join(demographics, by = c("dataset", "sub", "ses")) |>
     dplyr::summarise(
       N = dplyr::n_distinct(sub),
@@ -440,6 +640,8 @@ make_demographics_table <- function(by_run, demographics) {
         f <- sum(sex == "F", na.rm = TRUE)
         sprintf("%s (%.0f%%)", format(f, big.mark = ","), 100 * f / dplyr::n())
       },
+      FD = fmt_mi(fd, 2),
+      FD_filtered = fmt_mi(fd_filtered, 2),
       .by = c(dataset, ses)
     ) |>
     dplyr::filter(!is.na(Age)) |>
@@ -453,10 +655,21 @@ make_demographics_table <- function(by_run, demographics) {
     )
 
   demo |>
-    dplyr::select(Dataset, Session, N, Age, BMI, Female) |>
+    dplyr::select(
+      Dataset,
+      Session,
+      N,
+      Age,
+      BMI,
+      Female,
+      `FD (mm)` = FD,
+      `Filtered FD (mm)` = FD_filtered
+    ) |>
     tinytable::tt() |>
     tinytable::format_tt(escape = TRUE) |>
-    tinytable::style_tt(j = 1, bold = TRUE)
+    tinytable::style_tt(j = 1, bold = TRUE) |>
+    # The two FD columns push the table past the text width; shrink it to fit.
+    tinytable::theme_latex(resize_direction = "down")
 }
 
 # High- vs low-mover demographics, one narrow tinytable. High/low are columns
@@ -602,6 +815,12 @@ plot_spectrum <- function(spectrums, n_bins = 256) {
     )
 }
 
+# Single-measure, two-way consistency ICC, ICC(C,1) (McGraw & Wong, 1996),
+# which is psych's "ICC3" (Shrout & Fleiss ICC(3,1)). It removes systematic
+# differences between runs or sessions (e.g., motion rising across runs, or
+# falling as ABCD participants age). Only participants with every run or
+# session are included, so the two-way ANOVA (lmer = FALSE) gives exact F
+# tests and confidence intervals.
 get_icc <- function(by_run) {
   ukb_abcd <- by_run |>
     dplyr::select(-sem) |>
@@ -616,9 +835,10 @@ get_icc <- function(by_run) {
         data,
         ~ .x |>
           tidyr::pivot_wider(names_from = ses, values_from = loc) |>
+          na.omit() |>
           dplyr::select(-task, -scan, -sub) |>
           as.matrix() |>
-          psych::ICC() |>
+          psych::ICC(lmer = FALSE) |>
           purrr::pluck("results") |>
           tibble::as_tibble()
       )
@@ -639,7 +859,7 @@ get_icc <- function(by_run) {
           na.omit() |>
           dplyr::select(`1`:`4`) |>
           as.matrix() |>
-          psych::ICC() |>
+          psych::ICC(lmer = FALSE) |>
           purrr::pluck("results") |>
           tibble::as_tibble()
       )
@@ -647,14 +867,15 @@ get_icc <- function(by_run) {
     dplyr::select(-data) |>
     tidyr::unnest(fit) |>
     dplyr::bind_rows(ukb_abcd) |>
-    dplyr::filter(type == "ICC1", !filtered) |>
+    dplyr::filter(type == "ICC3", !filtered) |>
     dplyr::rename(lower = `lower bound`, upper = `upper bound`)
 }
 
 
 format_icc <- function(row) {
+  p <- if (row$p < 0.001) "p < 0.001" else sprintf("p = %.3f", row$p)
   glue::glue(
-    "$_{[round(row$lower, 2)]}{[round(row$ICC, 2)]}_{[round(row$upper, 2)]}$ ($F([row$df1],[row$df2]) = [round(row$F, 2)], p < 0.001$)",
+    "$_{[round(row$lower, 2)]}{[round(row$ICC, 2)]}_{[round(row$upper, 2)]}$ ($F([row$df1],[row$df2]) = [round(row$F, 2)], [p]$)",
     .open = "[",
     .close = "]"
   ) |>

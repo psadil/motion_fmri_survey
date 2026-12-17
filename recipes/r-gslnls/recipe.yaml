@@ -1,0 +1,44 @@
+# CRAN package missing from conda-forge (gslnls::gsl_nls in R/cost.R).
+context:
+  version: "1.4.2"
+
+package:
+  name: r-gslnls
+  version: ${{ version }}
+
+source:
+  url: https://cran.r-project.org/src/contrib/gslnls_${{ version }}.tar.gz
+  sha256: 10e7afd26ebbff2bb4516a03f2f4481ab4ef4061c281229daab72eada85f731c
+
+build:
+  number: 0
+  script: $PREFIX/bin/R CMD INSTALL --no-test-load .
+  dynamic_linking:
+    rpaths:
+      - lib/R/lib/
+      - lib/
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - make
+    - pkg-config
+  host:
+    - r-base 4.5.*  # build for the R in pixi.toml
+    - r-matrix
+    # the gsl that conda-forge's R 4.5 builds use; with gsl 2.8 the package
+    # cannot be installed alongside r-base and r-qs2
+    - gsl 2.7.*
+  run:
+    - r-base
+    - r-matrix
+    - gsl
+
+tests:
+  - script:
+      - R -e "library('gslnls')"
+
+about:
+  homepage: https://cran.r-project.org/package=gslnls
+  license: LGPL-3.0-only

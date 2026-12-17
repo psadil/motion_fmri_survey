@@ -1,0 +1,112 @@
+# JHPCE ingest project
+
+A second targets project (`jhpce/_targets.R`, store `jhpce/_targets`) that
+reads the motion and event files of HCPA, HCPD, HCPYA, SpaceTop and ABCC where
+they are stored on JHPCE, and writes the files that the manuscript project
+(`_targets.R`) reads to `data/derived/`. It replaces the hand-run scripts in
+`data/motion` and `data/events`. UKB, the MAC timeseries and MRIQC stay frozen
+inputs of the manuscript project: their raw data are not on JHPCE.
+
+The numerical steps run in Python (`jhpce/python/survey_ingest`), through
+reticulate: reading the motion files, the respiratory peak and notch filter
+(pymrimisc), framewise displacement and the multitaper spectra (nitime).
+Reading event files, file lists and batching are in R (`jhpce/R`). R, Python
+and every package come from the repository's pixi environment.
+
+## Outputs (`data/derived/`)
+
+| File | Contents |
+|---|---|
+| `<ds>.parquet` (hcpa, hcpd, hcpya, spacetop) | motion parameters, rmsd, notch-filtered parameters, framewise displacement (raw and filtered), one row per frame |
+| `<ds>_notch.parquet` | the notch filter's band for each task, as applied |
+| `<ds>_runs.parquet` (and abcc) | one row per run in the file list: rows read, status `ok` or `missing` |
+| `<ds>_spectrum.parquet` (and abcc) | multitaper spectrum of each motion parameter of each run |
+| `abcc.parquet` | XCP-D's motion files, which already include framewise displacement and filtered parameters |
+| `hcpa_evs`, `hcpd_evs`, `hcpya_evs` | HCP EV files, one row per line |
+| `abcc_events.parquet` | ABCC task events (`rawdata/.../*_events.tsv`) |
+
+## Running on JHPCE
+
+1. Get this repository's current version onto JHPCE (for instance, commit
+   and pull). The project needs none of `data/`; it writes `data/derived/`.
+2. Install the environment from the repository root: `pixi install`. The
+   first install also builds the R packages in `recipes/`, which conda-forge
+   lacks. The lock file is version 7 (written by pixi 0.87); if pixi reports
+   an unsupported lock file or manifest, update it with `pixi self-update`.
+3. Submit the pipeline from the repository root:
+
+   ```bash
+   mkdir -p jhpce/logs && sbatch jhpce/run.sbatch
+   ```
+
+   That job runs targets' main process for up to three days; crew submits up
+   to 50 workers as further SLURM jobs (8 GB, 4 hours each). If the job ends
+   before the pipeline does, submit it again: finished targets are skipped.
+4. Follow it with `squeue -u $USER`, the logs in `jhpce/logs/`, or
+
+   ```bash
+   pixi run Rscript -e 'Sys.setenv(TAR_PROJECT = "jhpce"); targets::tar_progress_summary()'
+   ```
+
+The slow parts are listing ABCC (11,458 subject folders, in 100 parallel
+jobs) and reading files on DCS storage, where each file open costs about 30
+ms.
+
+## Using the outputs on the Mac
+
+The manuscript project reads `data/derived/`. Until the JHPCE outputs exist,
+`pixi run Rscript jhpce/bootstrap_legacy.R` fills it from the legacy files on
+the Mac (mostly links), which reproduces the earlier results. To switch to
+the JHPCE outputs, move that folder aside, copy the outputs over (for
+instance with rsync from JHPCE's `data/derived/`), and compare them with the
+legacy files:
+
+```bash
+pixi run python jhpce/compare_derived.py data/derived
+```
+
+Then run the manuscript pipeline as usual.
+
+## Settings
+
+Environment variables, read when the pipeline starts (`jhpce/R/config.R`):
+
+| Variable | Default | |
+|---|---|---|
+| `SURVEY_ROOT_HCPA`, `_HCPD`, `_HCPYA`, `_SPACETOP`, `_ABCC` | the JHPCE folders | where each dataset is |
+| `SURVEY_DERIVED` | `data/derived` | outputs |
+| `SURVEY_WORK` | `jhpce/work` | intermediate files, one per batch |
+| `SURVEY_TR_HCP_LIFESPAN` | `0.8` | TR of HCPA and HCPD; `0.72` reproduces the legacy files |
+| `SURVEY_CONTROLLER` | `slurm` | `local` runs workers on the current machine |
+| `SURVEY_PARTITION`, `SURVEY_WORKERS`, `SURVEY_WORKER_MEMORY`, `SURVEY_WORKER_MINUTES` | `shared`, 50, 8, 240 | SLURM workers |
+| `SURVEY_SLURM_CONSTRAINT` | none | node constraint for the workers, such as `intel` if they fail with `Illegal instruction` (as `tools/make_hcp_fc.py` did on other nodes); add `--constraint` to the `sbatch` call for the main job too |
+
+The legacy files processed HCPA and HCPD with HCPYA's TR (0.72 s), but both
+were acquired at 0.8 s. At 0.8 s their spectra's frequencies are 0.9 times
+the legacy ones, which changes their rows of the frequency table, and the
+0.1-0.6 Hz band searched for each run's respiratory peak covers slightly
+different frequencies.
+
+## File lists
+
+Listing folders on DCS storage takes minutes to hours, so the file lists come
+from files that ship with each dataset: NDA's `package_file_metadata.txt.gz`
+(HCPA, HCPD), the session summary CSVs (HCPYA) and the datalad index (SpaceTop,
+rebuilt whenever its commit changes). ABCC ships none and is listed once. The
+lists are not checked against the disk again; a listed file that is missing is
+skipped and marked `missing` in the runs table. After a dataset changes,
+rebuild its list, for example:
+
+```r
+Sys.setenv(TAR_PROJECT = "jhpce")
+targets::tar_invalidate(c(abcc_subject_list, hcpya_sessions))
+```
+
+## Testing locally
+
+The pipeline runs on any copy of the folders laid out as on JHPCE:
+
+```bash
+SURVEY_CONTROLLER=local SURVEY_ROOT_HCPA=... SURVEY_DERIVED=/tmp/derived SURVEY_WORK=/tmp/work \
+  pixi run Rscript -e 'targets::tar_make(script = "jhpce/_targets.R", store = "/tmp/store")'
+```

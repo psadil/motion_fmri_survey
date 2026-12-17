@@ -34,3 +34,19 @@ figures
 
 /.luarc.json
 data/motion/sourcedata
+**/**pycache**
+# jhpce targets project: its store, batch files and SLURM logs hold
+# participant IDs
+jhpce/_targets/
+jhpce/work/
+jhpce/logs/
+# rendered manuscript, and LaTeX's lists of figures and tables (endfloat)
+_manuscript/
+*.fff
+*.ttt
+# Responses to reviewers stay out of this public repository (the template
+# Word files of Quarto extensions are still tracked).
+*.docx
+!_extensions/**/*.docx
+responses_review.md
+responses_review_edits.diff

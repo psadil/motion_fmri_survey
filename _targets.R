@@ -30,7 +30,12 @@ list(
   ),
   tar_target(ukb_eprime, "data/25748_2_0.txt", format = "file"),
   tar_target(ukb_responses, get_ukb_responses(ukb_eprime)),
-  tar_target(hcpya_events, get_hcpya_events("data/hcp_evs", hcpya)),
+  tar_target(
+    hcpya_evs_src,
+    "data/derived/hcpya_evs.parquet",
+    format = "file"
+  ),
+  tar_target(hcpya_events, get_hcpya_events(hcpya_evs_src, hcpya)),
   tar_target(ukb_beh, "data/ukb677207_bulk.parquet", format = "file"),
   tar_target(ukb_events, get_ukb_design()),
   tar_target(
@@ -41,13 +46,13 @@ list(
   tar_target(ukb, get_ukb(src = ukb_source, exclusion = ukb_exclusion)),
   tar_target(
     spacetop_source,
-    "data/motion/derivatives/spacetop.parquet",
+    "data/derived/spacetop.parquet",
     format = "file"
   ),
   tar_target(spacetop, get_spacetop(spacetop_source), deployment = "main"),
   tar_target(
     hcpya_source,
-    "data/motion/derivatives/hcpya.parquet",
+    "data/derived/hcpya.parquet",
     format = "file"
   ),
   tar_target(
@@ -67,13 +72,13 @@ list(
   ),
   tar_target(
     hcpa_source,
-    "data/motion/derivatives/hcpa.parquet",
+    "data/derived/hcpa.parquet",
     format = "file"
   ),
   tar_target(hcpa, get_hcp(hcpa_source, hcpa_exclusion), deployment = "main"),
   tar_target(
     hcpd_source,
-    "data/motion/derivatives/hcpd.parquet",
+    "data/derived/hcpd.parquet",
     format = "file"
   ),
   tar_target(
@@ -89,15 +94,11 @@ list(
   ),
   tar_target(hcpa_exclusion, get_hcp_ls_exclusion_by_other(hcpa_exclusion_src)),
   tar_target(hcpd, get_hcp(hcpd_source, hcpd_exclusion)),
-  tar_target(
-    abcd_source,
-    fs::dir_ls(
-      "data/abcc-4-0-0/abcc-xcp_d_v0.13.0",
-      glob = "*run*motion.tsv",
-      recurse = TRUE
-    ),
-    format = "file"
-  ),
+  # The ABCC runs that the jhpce project read, as their XCP-D motion files
+  # (src) relative to the ABCC folder.
+  tar_target(abcd_runs_src, "data/derived/abcc_runs.parquet", format = "file"),
+  tar_target(abcd_source, read_abcc_sources(abcd_runs_src), format = "qs"),
+  tar_target(abcd_motion_src, "data/derived/abcc.parquet", format = "file"),
   tar_target(
     abcd_phenotypes,
     "data/abcc-4-0-0/rawdata/phenotype",
@@ -109,11 +110,14 @@ list(
   ),
   tar_target(
     abcd_events_src,
-    "data/events/derivatives/abcd.parquet",
+    "data/derived/abcc_events.parquet",
     format = "file"
   ),
   tar_target(abcd_events, get_abcd_events(abcd_events_src)),
-  tar_target(abcd, get_abcd(abcd_source, abcd_exclusion, abcd_phenotypes)),
+  tar_target(
+    abcd,
+    get_abcd(abcd_motion_src, abcd_source, abcd_exclusion, abcd_phenotypes)
+  ),
   tarchetypes::tar_group_by(
     datasets,
     bind_datasets(list(
@@ -194,7 +198,7 @@ list(
   tar_target(lost, bind_lost(strict = lost_strict, lenient = lost_lenient)),
   tar_target(
     hcpa_spectrum_src,
-    "data/motion/derivatives/hcpa_spectrum.parquet",
+    "data/derived/hcpa_spectrum.parquet",
     format = "file"
   ),
   tar_target(
@@ -203,7 +207,7 @@ list(
   ),
   tar_target(
     hcpd_spectrum_src,
-    "data/motion/derivatives/hcpd_spectrum.parquet",
+    "data/derived/hcpd_spectrum.parquet",
     format = "file"
   ),
   tar_target(
@@ -212,7 +216,7 @@ list(
   ),
   tar_target(
     hcpya_spectrum_src,
-    "data/motion/derivatives/hcpya_spectrum.parquet",
+    "data/derived/hcpya_spectrum.parquet",
     format = "file"
   ),
   tar_target(
@@ -221,7 +225,7 @@ list(
   ),
   tar_target(
     abcd_spectrum_src,
-    "data/motion/derivatives/abcc_spectrum.parquet",
+    "data/derived/abcc_spectrum.parquet",
     format = "file"
   ),
   tar_target(
@@ -230,7 +234,7 @@ list(
   ),
   tar_target(
     spacetop_spectrum_src,
-    "data/motion/derivatives/spacetop_spectrum2.parquet",
+    "data/derived/spacetop_spectrum.parquet",
     format = "file"
   ),
   tar_target(
@@ -263,11 +267,8 @@ list(
     packages = c("patchwork"),
     format = "qs"
   ),
-  tar_target(
-    hcpd_event_times,
-    "data/events_consolidated/hcp_dev_event_times.csv",
-    format = "file"
-  ),
+  tar_target(hcpd_evs_src, "data/derived/hcpd_evs.parquet", format = "file"),
+  tar_target(hcpd_event_times, get_hcpad_event_times(hcpd_evs_src)),
   tar_target(
     fig_by_time_hcpd,
     make_fig_by_time_hcpd(
@@ -278,11 +279,8 @@ list(
     packages = c("patchwork"),
     format = "qs"
   ),
-  tar_target(
-    hcpa_event_times,
-    "data/events_consolidated/hcp_aging_event_times.csv",
-    format = "file"
-  ),
+  tar_target(hcpa_evs_src, "data/derived/hcpa_evs.parquet", format = "file"),
+  tar_target(hcpa_event_times, get_hcpad_event_times(hcpa_evs_src)),
   tar_target(
     fig_by_time_hcpa,
     make_fig_by_time_hcpa(
@@ -304,13 +302,8 @@ list(
     format = "qs"
   ),
   tar_target(
-    abcd_events2,
-    "data/events_consolidated/abcd_events.tsv",
-    format = "file"
-  ),
-  tar_target(
     fig_by_time_abcd,
-    make_fig_by_time_abcd(abcd_events = abcd_events2, by_time = by_time),
+    make_fig_by_time_abcd(abcd_events = abcd_events, by_time = by_time),
     packages = c("patchwork"),
     format = "qs"
   ),
@@ -321,8 +314,24 @@ list(
     format = "qs"
   ),
   tar_target(
+    fig_by_time,
+    make_fig_by_time(
+      by_time = by_time,
+      hcpya_events = hcpya_events,
+      ukb_events = ukb_events,
+      ukb_responses = ukb_responses
+    ),
+    packages = c("patchwork"),
+    format = "qs"
+  ),
+  tar_target(
     fig_by_run,
     make_fig_by_run(by_run = by_run, demographics = demographics),
+    format = "qs"
+  ),
+  tar_target(
+    fig_by_run_detail,
+    make_fig_by_run_detail(by_run = by_run, demographics = demographics),
     packages = c("patchwork"),
     format = "qs"
   ),
@@ -338,16 +347,40 @@ list(
     packages = c("patchwork"),
     format = "qs"
   ),
+  tar_target(
+    lost_by_cohort,
+    summarise_lost_by_cohort(
+      by_run = by_run,
+      lost_strict2 = lost_strict2,
+      demographics = demographics
+    ),
+    format = "qs"
+  ),
+  tar_target(
+    fig_lost_by_cohort,
+    make_fig_lost_by_cohort(lost_by_cohort),
+    format = "qs"
+  ),
+  tar_target(
+    lost_by_person,
+    summarise_lost_by_person(lost_strict2, demographics = demographics),
+    format = "qs"
+  ),
+  tar_target(
+    lost_demographics,
+    summarise_lost_demographics(lost_by_person),
+    format = "qs"
+  ),
+  tar_target(
+    fig_lost_demographics,
+    make_fig_lost_demographics(lost_demographics),
+    packages = c("patchwork"),
+    format = "qs"
+  ),
   tar_target(group_highlow, make_group_highlow(by_run)),
   tar_target(
     fig_groups,
     make_fig_cluster(by_run, group_highlow),
-    packages = c("patchwork"),
-    format = "qs"
-  ),
-  tar_target(
-    fig_lost_by_group,
-    make_fig_lost_by_group(by_run, demographics),
     packages = c("patchwork"),
     format = "qs"
   ),
@@ -377,9 +410,177 @@ list(
   tar_target(key_measures, get_key_measures(), format = "qs"),
   tar_target(performance_src, "data/performance", format = "file"),
   tar_target(performance, get_performance(performance_src)),
+  tar_target(performance_fits, fit_performance_curves(performance), format = "qs"),
+  tar_target(
+    model_pool,
+    get_model_pool(by_run, hcpya_unrestricted, hcpya_restricted, key_measures)
+  ),
+  tar_target(
+    model_pool_parquet,
+    write_model_pool(model_pool, key_measures, hcpya_restricted),
+    format = "file"
+  ),
+  tar_target(
+    phenotype_spread,
+    summarise_phenotype_spread(model_pool, key_measures),
+    format = "qs"
+  ),
   tar_target(
     fig_performance,
-    make_fig_performance(performance, key_measures),
+    make_fig_performance(performance, random_exclusion),
+    packages = "patchwork",
+    format = "qs"
+  ),
+  tar_target(
+    fig_performance_grid,
+    make_fig_performance_grid(performance, performance_fits),
+    packages = "patchwork",
+    format = "qs"
+  ),
+  # Test-set predictions from tools/lrr.py; only length=3480 is read
+  tar_target(predictions_src, "data/predictions", format = "file"),
+  tar_target(
+    prediction_rescoring,
+    rescore_predictions(predictions_src, model_pool)
+  ),
+  tar_target(
+    motion_comparison,
+    compare_motion_groups(
+      prediction_rescoring,
+      phenotype_spread,
+      performance,
+      permutation_tests
+    ),
+    format = "qs"
+  ),
+  tar_target(
+    spread_reweighting,
+    reweight_spread(
+      predictions_src,
+      model_pool,
+      key_measures,
+      prediction_rescoring
+    ),
+    format = "qs"
+  ),
+  tar_target(
+    fig_spread,
+    make_fig_spread(motion_comparison, phenotype_spread),
+    packages = "patchwork",
+    format = "qs"
+  ),
+  # Permutation test of the motion groups' accuracy (tools/permute_lrr.py)
+  tar_target(
+    permutations_src,
+    "data/permutations/scheme=twin",
+    format = "file"
+  ),
+  tar_target(permutations, read_permutations(permutations_src)),
+  tar_target(
+    permutation_tests,
+    summarise_permutations(permutations),
+    format = "qs"
+  ),
+  # Each group's accuracy against excluding as many participants at random
+  tar_target(
+    random_exclusion,
+    compare_with_random(performance, permutations, model_pool, key_measures),
+    format = "qs"
+  ),
+  tar_target(
+    fig_permutation,
+    make_fig_permutation(permutation_tests),
+    packages = "patchwork",
+    format = "qs"
+  ),
+  # Models adjusted for motion, at 600 training participants and 58 min only:
+  # mean FD regressed from the phenotypes (tools/lrr.py and
+  # tools/permute_lrr.py with --covariates age sex fd; "fd") or FD's slope
+  # removed from the connectivity features (--feature-covariates fd;
+  # "fdconn"). Each target below gets the suffix _fd or _fdconn.
+  tarchetypes::tar_map(
+    values = tibble::tibble(
+      adjustment = c("fd", "fdconn"),
+      covariates = c("age+sex+fd", "age+sex")
+    ),
+    names = adjustment,
+    tar_target(
+      performance_src,
+      paste0("data/performance-", adjustment),
+      format = "file"
+    ),
+    tar_target(performance, get_performance(performance_src)),
+    tar_target(
+      predictions_src,
+      paste0("data/predictions-", adjustment),
+      format = "file"
+    ),
+    tar_target(
+      prediction_rescoring,
+      rescore_predictions(predictions_src, model_pool)
+    ),
+    tar_target(
+      phenotype_spread,
+      summarise_phenotype_spread(
+        model_pool,
+        key_measures,
+        covariates = covariates
+      ),
+      format = "qs"
+    ),
+    tar_target(
+      permutations_src,
+      paste0("data/permutations-", adjustment, "/scheme=twin"),
+      format = "file"
+    ),
+    tar_target(permutations, read_permutations(permutations_src)),
+    tar_target(
+      permutation_tests,
+      summarise_permutations(permutations),
+      format = "qs"
+    ),
+    tar_target(
+      motion_comparison,
+      compare_motion_groups(
+        prediction_rescoring,
+        phenotype_spread,
+        performance,
+        permutation_tests,
+        refit = FALSE
+      ),
+      format = "qs"
+    ),
+    tar_target(
+      random_exclusion,
+      compare_with_random(
+        performance,
+        permutations,
+        model_pool,
+        key_measures,
+        covariates = covariates
+      ),
+      format = "qs"
+    )
+  ),
+  tar_target(
+    motion_adjustment,
+    summarise_motion_adjustment(
+      comparisons = list(
+        none = motion_comparison,
+        fd = motion_comparison_fd,
+        fdconn = motion_comparison_fdconn
+      ),
+      random = list(
+        none = random_exclusion,
+        fd = random_exclusion_fd,
+        fdconn = random_exclusion_fdconn
+      )
+    ),
+    format = "qs"
+  ),
+  tar_target(
+    fig_motion_adjustment,
+    make_fig_motion_adjustment(motion_adjustment),
     packages = "patchwork",
     format = "qs"
   ),

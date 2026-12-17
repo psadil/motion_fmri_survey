@@ -1,0 +1,39 @@
+# CRAN package missing from conda-forge (fpeek::peek_count_lines in R/hcp.R).
+context:
+  version: "0.2.1"
+
+package:
+  name: r-fpeek
+  version: ${{ version }}
+
+source:
+  url: https://cran.r-project.org/src/contrib/fpeek_${{ version }}.tar.gz
+  sha256: 2c2ffbe237bd519ddab9e52934f844e6fe5e82ab7270124ff22c592ecbca22db
+
+build:
+  number: 0
+  script: $PREFIX/bin/R CMD INSTALL --no-test-load .
+  dynamic_linking:
+    rpaths:
+      - lib/R/lib/
+      - lib/
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - make
+  host:
+    - r-base 4.5.*  # build for the R in pixi.toml
+    - r-rcpp >=0.12.12
+  run:
+    - r-base
+    - r-rcpp >=0.12.12
+
+tests:
+  - script:
+      - R -e "library('fpeek')"
+
+about:
+  homepage: https://cran.r-project.org/package=fpeek
+  license: MIT

@@ -1,0 +1,43 @@
+# Bland-Altman plots (agree::geom_ba in R/utils.R). Not on CRAN or conda-forge.
+context:
+  version: "0.0.0.9000"
+
+package:
+  name: r-agree
+  version: ${{ version }}
+
+source:
+  git: https://github.com/psadil/agree.git
+  rev: c092e22ba1c8b3fdf4526b83bb850bbd901cc985
+
+build:
+  number: 0
+  noarch: generic
+  script:
+    # the package repo's .Rprofile would activate its renv library
+    - rm -f .Rprofile
+    - $PREFIX/bin/R CMD INSTALL --no-test-load .
+
+requirements:
+  host:
+    - r-base 4.5.*  # build for the R in pixi.toml
+    - r-dplyr
+    - r-ggdist
+    - r-ggplot2
+    - r-rlang >=0.4.11
+    - r-tibble
+  run:
+    - r-base
+    - r-dplyr
+    - r-ggdist
+    - r-ggplot2
+    - r-rlang >=0.4.11
+    - r-tibble
+
+tests:
+  - script:
+      - R -e "library('agree')"
+
+about:
+  homepage: https://github.com/psadil/agree
+  license: MIT

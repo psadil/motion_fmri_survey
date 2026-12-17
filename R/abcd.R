@@ -10,27 +10,32 @@ get_abcd_entities <- function(abcd_source) {
     convert_abcd_ses()
 }
 
-get_abcd <- function(abcd_source, abcd_exclusion, abcd_phenotypes) {
+# The XCP-D motion files that the jhpce project read (relative to the ABCC
+# folder), from its table of runs (data/derived/abcc_runs.parquet). They stand
+# in for the list of files on disk: each run's entities are parsed from them.
+read_abcc_sources <- function(runs) {
+  arrow::read_parquet(runs, col_select = c("src", "status")) |>
+    dplyr::filter(status == "ok") |>
+    dplyr::pull(src) |>
+    sort()
+}
+
+# abcd_motion is those files, as the jhpce project combined them
+# (data/derived/abcc.parquet): one row per frame, t counting from 0 within
+# each file (src). Its entity columns are replaced by those parsed from src,
+# as when this function read the files itself.
+get_abcd <- function(abcd_motion, abcd_source, abcd_exclusion, abcd_phenotypes) {
   entities <- get_abcd_entities(abcd_source)
 
-  duckplyr::read_file_duckdb(
-    abcd_source,
-    prudence = "lavish",
-    table_function = "read_csv_auto",
-    options = list(filename = "src")
-  ) |>
-    dplyr::group_nest(src) |>
-    dplyr::mutate(
-      data = purrr::map(data, ~ dplyr::mutate(.x, t = dplyr::row_number()))
-    ) |>
-    tidyr::unnest(data) |>
-    dplyr::mutate(t = t - 1) |>
+  duckplyr::read_parquet_duckdb(abcd_motion, prudence = "lavish") |>
+    dplyr::select(-tidyselect::any_of(c("sub", "ses", "task", "run"))) |>
     dplyr::filter(t > 0) |>
-    dplyr::left_join(entities, by = dplyr::join_by(src)) |>
+    dplyr::collect() |>
+    dplyr::mutate(t = as.double(t)) |>
+    dplyr::inner_join(entities, by = dplyr::join_by(src)) |>
     dplyr::select(-src) |>
     dplyr::anti_join(abcd_exclusion, dplyr::join_by(sub, ses)) |>
     dplyr::mutate(time = t * 0.8, ped = "AP", scan = run) |>
-    dplyr::collect() |>
     exclude_bad_abcd_scan(abcd_source, abcd_phenotypes) |>
     truncate_to_modal_lengths()
 }

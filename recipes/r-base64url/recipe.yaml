@@ -1,0 +1,43 @@
+# Used on osx-arm64 only (see pixi.toml). conda-forge's osx-arm64 build
+# r-base64url-1.4-r45hbe92478_1008 holds the unbuilt source tree rather than an
+# installed package, so targets, which imports base64url, cannot load
+# (conda-forge/r-base64url-feedstock#13). Drop this recipe, and its line in
+# pixi.toml, once a fixed build is out.
+context:
+  version: "1.4"
+
+package:
+  name: r-base64url
+  version: ${{ version }}
+
+source:
+  url: https://cran.r-project.org/src/contrib/base64url_${{ version }}.tar.gz
+  sha256: 1d058f138660e9155ebb331d7a2561e2541ee3321b8da90f6c41fd8dcc122c58
+
+build:
+  number: 0
+  script: $PREFIX/bin/R CMD INSTALL --no-test-load .
+  dynamic_linking:
+    rpaths:
+      - lib/R/lib/
+      - lib/
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - make
+  host:
+    - r-base 4.5.*  # build for the R in pixi.toml
+    - r-backports >=1.1.0
+  run:
+    - r-base
+    - r-backports >=1.1.0
+
+tests:
+  - script:
+      - R -e "library('base64url')"
+
+about:
+  homepage: https://cran.r-project.org/package=base64url
+  license: GPL-3.0-only

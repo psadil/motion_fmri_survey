@@ -72,3 +72,15 @@ format:
         \usepackage{etoolbox}
         \newcommand{\apatablesize}{}
         \AtBeginEnvironment{longtable}{\apatablesize}
+        % apaquarto's template subtracts 1 from the table counter after every
+        % longtable without its own caption, to cancel longtable's increment.
+        % Pandoc now emits \def\LTcaptype{none} for those longtables, so there
+        % is no increment to cancel, and the subtraction makes the next table
+        % reuse a number (tbl-overview and tbl-filters were both "Table 1").
+        % The template patches \endlongtable after this header runs, so undo
+        % the subtraction at \begin{document}. \makeatletter must run inside
+        % the hook because \patchcmd retokenizes the @-names in \endlongtable.
+        \AtBeginDocument{%
+          \makeatletter
+          \patchcmd{\endlongtable}{\addtocounter{table}{-1}}{}{}{}%
+          \makeatother}

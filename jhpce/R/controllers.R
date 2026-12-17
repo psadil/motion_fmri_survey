@@ -1,0 +1,57 @@
+# Workers. On JHPCE each worker is a SLURM job that crew submits; locally
+# (SURVEY_CONTROLLER=local, for tests) workers are processes on this machine.
+
+# Shell lines that start a SLURM worker in this repository's pixi
+# environment. Without its activation, R would miss RETICULATE_PYTHON,
+# RETICULATE_CONDA and LC_ALL (see pixi.toml). jhpce/run.sbatch runs
+# tar_make() through `pixi run`, which sets PIXI_EXE and
+# PIXI_PROJECT_MANIFEST.
+pixi_activation <- function() {
+  pixi <- Sys.getenv("PIXI_EXE", unset = "pixi")
+  manifest <- Sys.getenv(
+    "PIXI_PROJECT_MANIFEST",
+    unset = file.path(getwd(), "pixi.toml")
+  )
+  c(
+    paste("cd", shQuote(getwd())),
+    sprintf(
+      'eval "$(%s shell-hook --shell bash --manifest-path %s)"',
+      shQuote(pixi),
+      shQuote(manifest)
+    )
+  )
+}
+
+survey_controller <- function() {
+  if (identical(CONTROLLER, "local")) {
+    return(crew::crew_controller_local(
+      name = "workers",
+      workers = as.integer(survey_env("SURVEY_LOCAL_WORKERS", "2")),
+      seconds_idle = 60
+    ))
+  }
+  if (!identical(CONTROLLER, "slurm")) {
+    stop("SURVEY_CONTROLLER must be slurm or local", call. = FALSE)
+  }
+  crew.cluster::crew_controller_slurm(
+    name = "workers",
+    workers = SLURM$workers,
+    seconds_idle = 300,
+    garbage_collection = TRUE,
+    options_cluster = crew.cluster::crew_options_slurm(
+      # crew.cluster puts these lines right after its #SBATCH lines.
+      script_lines = c(
+        if (nzchar(SLURM$constraint)) {
+          paste0("#SBATCH --constraint=", SLURM$constraint)
+        },
+        pixi_activation()
+      ),
+      log_output = file.path(SLURM$log_dir, "worker-%A.out"),
+      log_error = file.path(SLURM$log_dir, "worker-%A.err"),
+      memory_gigabytes_required = SLURM$memory_gigabytes,
+      cpus_per_task = 1,
+      time_minutes = SLURM$time_minutes,
+      partition = SLURM$partition
+    )
+  )
+}

@@ -191,27 +191,26 @@ get_hcpad_ses <- function(srcs) {
 }
 
 
+# The HCPYA EV files, as read by the jhpce project (data/derived/hcpya_evs:
+# one row per line of each EV file). path is each file's path below the
+# participant's folder, and event its line number, as when this function read
+# the files themselves.
 get_hcp_design0 <- function(src) {
-  .evs <- fs::dir_ls(src, recurse = TRUE, glob = "*EVs/*.txt")
-  .evs <- .evs[stringr::str_detect(.evs, "Sync", TRUE)]
-  lengths <- purrr::map_dbl(.evs, fpeek::peek_count_lines)
-  .evs <- .evs[lengths > 0]
-
-  batches <- tibble::tibble(src = .evs) |>
-    dplyr::mutate(batch = 1:dplyr::n() %% 10) |>
-    dplyr::group_nest(batch)
-
-  purrr::map(
-    batches$data,
-    ~ readr::read_tsv(
-      .x$src,
-      col_names = c("event", "onset", "duration", "amplitude"),
-      col_select = c("event", "onset", "duration"),
-      col_types = "iddd",
-      id = "path"
-    )
-  ) |>
-    dplyr::bind_rows() |>
+  arrow::read_parquet(src) |>
+    dplyr::filter(trial_type != "Sync") |>
+    dplyr::mutate(
+      path = file.path(
+        sub,
+        "MNINonLinear",
+        "Results",
+        stringr::str_c("tfMRI_", task, "_", dir),
+        "EVs",
+        stringr::str_c(trial_type, ".txt")
+      ),
+      event = dplyr::row_number(),
+      .by = c(sub, task, dir, trial_type)
+    ) |>
+    dplyr::select(path, event, onset, duration) |>
     dplyr::mutate(
       task = stringr::str_extract(
         path,
@@ -233,6 +232,53 @@ get_hcp_design0 <- function(src) {
       type = stringr::str_extract(path, "([[:alpha:]]+)(?=.txt)")
     ) |>
     dplyr::mutate(sub = stringr::str_extract(path, "[[:digit:]]{6}"))
+}
+
+# Typical event times of each HCPA or HCPD task run (task, dir). From the EV
+# files (data/derived/hcp{a,d}_evs) of the runs with the most common number
+# of events, the events of each run are numbered in order of onset; each
+# trial's onset and offset are the medians across runs, and its label the
+# most common one. This reproduces data/events_consolidated/
+# hcp_{aging,dev}_event_times.csv, whose script is lost: exactly for HCPA and
+# HCPD's PA runs, and within 1 ms for HCPD's AP runs (CARIT, GUESSING).
+get_hcpad_event_times <- function(src) {
+  evs <- arrow::read_parquet(src) |>
+    dplyr::filter(trial_type != "Sync")
+  runs <- evs |>
+    dplyr::count(sub, task, dir) |>
+    dplyr::filter(n == most_common(n), .by = c(task, dir))
+
+  evs |>
+    dplyr::semi_join(runs, by = dplyr::join_by(sub, task, dir)) |>
+    dplyr::arrange(onset) |>
+    dplyr::mutate(
+      trial_id = dplyr::row_number(),
+      .by = c(sub, task, dir)
+    ) |>
+    dplyr::mutate(
+      offset = onset + duration,
+      trial_label = dplyr::case_when(
+        trial_type %in% c("go", "miss") ~ "go",
+        stringr::str_starts(trial_type, "nogo") ~ "nogo",
+        stringr::str_starts(trial_type, "cue") ~ "cue",
+        stringr::str_starts(trial_type, "feedback") ~ "feedback",
+        .default = trial_type
+      )
+    ) |>
+    dplyr::summarise(
+      trial_label = most_common(trial_label),
+      onset = median(onset),
+      offset = median(offset),
+      .by = c(task, dir, trial_id)
+    ) |>
+    dplyr::mutate(duration = offset - onset) |>
+    dplyr::arrange(task, dir, trial_id)
+}
+
+# The most common value (the first of them, if tied).
+most_common <- function(x) {
+  values <- unique(x)
+  values[which.max(tabulate(match(x, values)))]
 }
 
 get_hcpya_events <- function(src, hcpya) {

@@ -1,0 +1,6 @@
+main:
+  script: _targets.R
+  store: _targets
+jhpce:
+  script: jhpce/_targets.R
+  store: jhpce/_targets
