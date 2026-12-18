@@ -6,8 +6,9 @@ stable_projects/predict_phenotypes/Ooi2024_ME/utilities/FC_utils; vers
 "no_censoring", run order 25):
 
 1. Runs: the four 3T resting-state runs (MSMAll, ICA-FIX cleaned), in
-   alphabetical order: REST1_LR, REST1_RL, REST2_LR, REST2_RL. Participants
-   without all four are skipped.
+   alphabetical order: REST1_LR, REST1_RL, REST2_LR, REST2_RL. A participant
+   without all four is an error: the model pool (get_model_pool() in
+   R/cost.R) holds only participants with four runs.
 2. Global signal regression, within each run: the mean of all cortical
    grayordinates and its temporal derivative are regressed out, along with a
    constant and a linear trend. Ooi et al. read CBIG's
@@ -51,15 +52,13 @@ earlier data/corr:
   signal's first value instead of 0.
 - Estimator: grayordinates were z-scored, the runs were concatenated in random
   order, and regions were correlated over the concatenated series.
-  --shuffle-runs restores a random run order (seeded by participant ID).
+  participant_fc(shuffle_runs=True) restores a random run order (seeded by
+  participant ID).
 
-Run one participant per array task, from the repository root, with the
-environment's Python rather than `pixi run` (see README.md):
-
-    .pixi/envs/models/bin/python tools/make_hcp_fc.py $SLURM_ARRAY_TASK_ID
+The targets pipeline calls participant_fc() for each participant of the model
+pool (target `fc` in _targets.R, through R/models.R).
 """
 
-import argparse
 import logging
 import math
 import os
@@ -75,10 +74,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)-8s | %(message)s", level=logging.INFO
 )
 
-HCP = Path("/dcs07/smart/data/human-connectome-project-openaccess") / "HCP1200"
-OUT = Path("data") / "fc"
-DLABEL = Path("data/Schaefer2018_400Parcels_7Networks_order.dlabel.nii")
-RUNS = ("rfMRI_REST1_LR", "rfMRI_REST1_RL", "rfMRI_REST2_LR", "rfMRI_REST2_RL")
+RUNS =("rfMRI_REST1_LR", "rfMRI_REST1_RL", "rfMRI_REST2_LR", "rfMRI_REST2_RL")
 LENGTHS = tuple(range(120, 3481, 120))  # seconds; tools/lrr.py uses the same
 TR = 0.72
 CORTEX = ("CIFTI_STRUCTURE_CORTEX_LEFT", "CIFTI_STRUCTURE_CORTEX_RIGHT")
@@ -215,71 +211,49 @@ def write_atomic(df: pl.DataFrame, dst: Path) -> None:
     tmp.replace(dst)
 
 
-def main(
-    i: int, hcp: Path, out: Path, dlabel: Path, shuffle_runs: bool, overwrite: bool
-) -> None:
-    subs = sorted(p for p in hcp.iterdir() if p.is_dir() and p.name.isdigit())
-    if i >= len(subs):
-        raise SystemExit(f"index {i} is out of range: {hcp} has {len(subs)} participants")
-    sub = subs[i]
-    dsts = {
-        length: out / f"sub={sub.name}" / f"length={length}" / "data.parquet"
-        for length in LENGTHS
-    }
-    todo = {length: dst for length, dst in dsts.items() if overwrite or not dst.exists()}
-    if not todo:
-        logging.info(f"{sub.name}: all lengths exist, skipping")
-        return
+def participant_fc(
+    sub,
+    hcp,
+    out,
+    dlabel,
+    lengths=LENGTHS,
+    shuffle_runs: bool = False,
+) -> list[str]:
+    """Connectivity of one participant at each amount of data in `lengths`.
 
-    results = sub / "MNINonLinear" / "Results"
+    Reads the participant's four runs from `hcp` (the HCP1200 folder) and
+    writes <out>/sub=<sub>/length=<seconds>/data.parquet for each of
+    `lengths` (seconds), replacing earlier files. Returns the paths, in the
+    order of `lengths`. A missing run is an error.
+    """
+    sub = str(sub)
+    hcp, out, dlabel = Path(hcp), Path(out), Path(dlabel)
+    results = hcp / sub / "MNINonLinear" / "Results"
     paths = [results / run / f"{run}_Atlas_MSMAll_hp2000_clean.dtseries.nii" for run in RUNS]
     if missing := [p.parent.name for p in paths if not p.exists()]:
-        logging.warning(f"{sub.name}: skipping, missing {', '.join(missing)}")
-        return
+        raise FileNotFoundError(f"{sub}: missing {', '.join(missing)} in {hcp}")
     if shuffle_runs:
-        paths = random.Random(int(sub.name)).sample(paths, len(paths))
-    logging.info(f"{sub.name}: runs in order {[p.parent.name for p in paths]}")
+        paths = random.Random(int(sub)).sample(paths, len(paths))
+    logging.info(f"{sub}: runs in order {[p.parent.name for p in paths]}")
 
     start = time.perf_counter()
     series = region_timeseries(paths, dlabel)
     rows, cols = np.triu_indices(series[0].shape[1], k=1)
     edges = pl.Series("edge", [f"{a + 1}_{b + 1}" for a, b in zip(rows, cols)])
     run_lengths = [len(s) for s in series]
-    for length, dst in todo.items():
+    dsts = []
+    for length in lengths:
+        length = int(length)
+        dst = out / f"sub={sub}" / f"length={length}" / "data.parquet"
         frames = frames_by_run(math.ceil(length / TR), run_lengths)
         values = connectivity(series, frames)[rows, cols]
         if not np.isfinite(values).all():
-            raise ValueError(f"{sub.name}, length {length}: non-finite connectivity")
+            raise ValueError(f"{sub}, length {length}: non-finite connectivity")
         write_atomic(pl.DataFrame([edges, pl.Series("value", values)]), dst)
-        logging.info(f"{sub.name}: {length=} s, frames by run {frames}")
+        logging.info(f"{sub}: {length=} s, frames by run {frames}")
+        dsts.append(str(dst))
     logging.info(
-        f"{sub.name}: {series[0].shape[1]} regions, {len(edges)} edges, "
-        f"{len(todo)} lengths in {time.perf_counter() - start:.0f} s"
+        f"{sub}: {series[0].shape[1]} regions, {len(edges)} edges, "
+        f"{len(dsts)} lengths in {time.perf_counter() - start:.0f} s"
     )
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description=__doc__.split("\n\n")[0],
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-    parser.add_argument("i", type=int, help="index into the sorted participant folders")
-    parser.add_argument("--hcp", type=Path, default=HCP)
-    parser.add_argument("--out", type=Path, default=OUT)
-    parser.add_argument("--dlabel", type=Path, default=DLABEL)
-    parser.add_argument(
-        "--shuffle-runs",
-        action="store_true",
-        help="order the runs randomly (seeded by participant ID) instead of alphabetically",
-    )
-    parser.add_argument("--overwrite", action="store_true", help="recompute existing outputs")
-
-    args = parser.parse_args()
-    main(
-        args.i,
-        hcp=args.hcp,
-        out=args.out,
-        dlabel=args.dlabel,
-        shuffle_runs=args.shuffle_runs,
-        overwrite=args.overwrite,
-    )
+    return dsts

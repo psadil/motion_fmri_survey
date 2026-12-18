@@ -4,6 +4,8 @@ library(crew)
 
 # TODO: convert figures to tikz
 
+source("R/cluster.R")
+source("R/models.R")
 source("R/hcp.R")
 source("R/ukb.R")
 source("R/abcd.R")
@@ -15,10 +17,14 @@ source("R/qc.R")
 source("R/figures.R")
 source("R/cost.R")
 
+# Targets run in the main R process unless they set deployment = "worker":
+# the MAC chain, the prediction models, ABCD's spectra, and icc, which run on
+# SLURM workers on JHPCE and on local workers elsewhere (R/cluster.R).
 targets::tar_option_set(
   trust_timestamps = TRUE,
-  format = "parquet"
-  # controller = crew::crew_controller_local(workers = 12)
+  format = "parquet",
+  controller = manuscript_controller(),
+  deployment = "main"
 )
 
 
@@ -278,9 +284,14 @@ list(
     "data/derived/abcc_spectrum.parquet",
     format = "file"
   ),
+  # About 50 GB at its peak (132 million rows of ABCC spectra), so it and the
+  # figures that read it run on the large worker (R/cluster.R).
   tar_target(
     abcd_spectrum,
-    get_abcd_spectrum(src = abcd_spectrum_src, by_run = by_run)
+    get_abcd_spectrum(src = abcd_spectrum_src, by_run = by_run),
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("large")
   ),
   tar_target(
     spacetop_spectrum_src,
@@ -460,18 +471,108 @@ list(
     packages = "patchwork"
   ),
   tar_target(key_measures, get_key_measures(), format = "qs"),
-  tar_target(performance_src, "data/performance", format = "file"),
-  tar_target(performance, get_performance(performance_src)),
-  tar_target(performance_fits, fit_performance_curves(performance), format = "qs"),
   tar_target(
     model_pool,
     get_model_pool(by_run, hcpya_unrestricted, hcpya_restricted, key_measures)
   ),
+  # The HCPYA prediction models (R/models.R, tools/): connectivity, the
+  # fractional ridge fits, and the permutation test, on workers.
   tar_target(
-    model_pool_parquet,
-    write_model_pool(model_pool, key_measures, hcpya_restricted),
+    model_pool_table,
+    make_model_pool_table(model_pool, key_measures, hcpya_restricted)
+  ),
+  tar_target(fc_py, "tools/make_hcp_fc.py", format = "file"),
+  tar_target(lrr_py, "tools/lrr.py", format = "file"),
+  tar_target(permute_py, "tools/permute_lrr.py", format = "file"),
+  tar_target(models_py_env, models_python_env(pixi_lock), format = "qs"),
+  tar_target(
+    models_check,
+    check_models(lrr_py, fc_py, models_py_env),
+    format = "qs",
+    deployment = "worker",
+    resources = worker_resources("models")
+  ),
+  tar_target(
+    schaefer_dlabel,
+    "data/Schaefer2018_400Parcels_7Networks_order.dlabel.nii",
     format = "file"
   ),
+  tar_target(fc_subs, pool_subs(model_pool_table), format = "qs"),
+  # Each participant's connectivity at 2 to 58 min of data, written to data/fc
+  # from HCPYA's HCP1200 folder on JHPCE (only these targets read it).
+  tar_target(
+    fc,
+    participant_fc(fc_subs, schaefer_dlabel, fc_py, models_py_env),
+    pattern = map(fc_subs),
+    deployment = "worker",
+    resources = worker_resources("models")
+  ),
+  tar_target(fc_lengths, FC_LENGTHS, format = "qs"),
+  tar_target(
+    gram,
+    gram_matrix(fc, fc_subs, fc_lengths, lrr_py, models_py_env),
+    pattern = map(fc_lengths),
+    iteration = "list",
+    format = "qs",
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("models")
+  ),
+  tar_target(
+    gram_main,
+    purrr::detect(gram, \(g) g$length == MAIN_LENGTH),
+    format = "qs"
+  ),
+  # The low-motion group (TRUE) and the high-motion group (FALSE)
+  tar_target(lrr_groups, c(TRUE, FALSE), format = "qs"),
+  tar_target(
+    lrr_chunks,
+    unname(split(LRR_SPLITS, (seq_along(LRR_SPLITS) - 1L) %/% LRR_CHUNK)),
+    iteration = "list",
+    format = "qs"
+  ),
+  # Both groups' fits at every scan length, training-set size, and split
+  tar_target(
+    lrr,
+    fit_lrr(
+      gram,
+      model_pool_table,
+      lrr_groups,
+      lrr_chunks,
+      lrr_py,
+      models_py_env,
+      models_check
+    ),
+    pattern = cross(gram, lrr_groups, lrr_chunks),
+    iteration = "list",
+    format = "qs",
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("models")
+  ),
+  tar_target(lrr_scores, bind_lrr(lrr, "scores")),
+  # Test-set predictions, kept at 58 min only
+  tar_target(lrr_predictions, bind_lrr(lrr, "predictions")),
+  tar_target(perm_tasks, seq_len(PERMUTATIONS$n_tasks) - 1L, format = "qs"),
+  # Permutation test of the motion groups' accuracy (tools/permute_lrr.py)
+  tar_target(
+    permutation_runs,
+    run_permutations(
+      gram_main,
+      model_pool_table,
+      perm_tasks,
+      lrr_py,
+      permute_py,
+      models_py_env,
+      models_check
+    ),
+    pattern = map(perm_tasks),
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("models")
+  ),
+  tar_target(performance, get_performance(lrr_scores)),
+  tar_target(performance_fits, fit_performance_curves(performance), format = "qs"),
   tar_target(
     phenotype_spread,
     summarise_phenotype_spread(model_pool, key_measures),
@@ -489,11 +590,9 @@ list(
     packages = "patchwork",
     format = "qs"
   ),
-  # Test-set predictions from tools/lrr.py; only length=3480 is read
-  tar_target(predictions_src, "data/predictions", format = "file"),
   tar_target(
     prediction_rescoring,
-    rescore_predictions(predictions_src, model_pool)
+    rescore_predictions(lrr_predictions, model_pool)
   ),
   tar_target(
     motion_comparison,
@@ -508,7 +607,7 @@ list(
   tar_target(
     spread_reweighting,
     reweight_spread(
-      predictions_src,
+      lrr_predictions,
       model_pool,
       key_measures,
       prediction_rescoring
@@ -521,13 +620,7 @@ list(
     packages = "patchwork",
     format = "qs"
   ),
-  # Permutation test of the motion groups' accuracy (tools/permute_lrr.py)
-  tar_target(
-    permutations_src,
-    "data/permutations/scheme=twin",
-    format = "file"
-  ),
-  tar_target(permutations, read_permutations(permutations_src)),
+  tar_target(permutations, read_permutations(permutation_runs)),
   tar_target(
     permutation_tests,
     summarise_permutations(permutations),
@@ -546,30 +639,42 @@ list(
     format = "qs"
   ),
   # Models adjusted for motion, at 600 training participants and 58 min only:
-  # mean FD regressed from the phenotypes (tools/lrr.py and
-  # tools/permute_lrr.py with --covariates age sex fd; "fd") or FD's slope
-  # removed from the connectivity features (--feature-covariates fd;
-  # "fdconn"). Each target below gets the suffix _fd or _fdconn.
+  # mean FD regressed from the phenotypes ("fd") or FD's slope removed from the
+  # connectivity features ("fdconn"), in the fits (tools/lrr.py) and the
+  # permutations (tools/permute_lrr.py). Each target below gets the suffix _fd
+  # or _fdconn.
   tarchetypes::tar_map(
     values = tibble::tibble(
       adjustment = c("fd", "fdconn"),
-      covariates = c("age+sex+fd", "age+sex")
+      covariates = c("age+sex+fd", "age+sex"),
+      feature_covariates = c("none", "fd")
     ),
     names = adjustment,
     tar_target(
-      performance_src,
-      paste0("data/performance-", adjustment),
-      format = "file"
+      lrr,
+      fit_lrr(
+        gram_main,
+        model_pool_table,
+        lrr_groups,
+        lrr_chunks,
+        lrr_py,
+        models_py_env,
+        models_check,
+        nsubs = MAIN_NSUB,
+        covariates = covariates,
+        feature_covariates = feature_covariates
+      ),
+      pattern = cross(lrr_groups, lrr_chunks),
+      iteration = "list",
+      format = "qs",
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("models")
     ),
-    tar_target(performance, get_performance(performance_src)),
-    tar_target(
-      predictions_src,
-      paste0("data/predictions-", adjustment),
-      format = "file"
-    ),
+    tar_target(performance, get_performance(bind_lrr(lrr, "scores"))),
     tar_target(
       prediction_rescoring,
-      rescore_predictions(predictions_src, model_pool)
+      rescore_predictions(bind_lrr(lrr, "predictions"), model_pool)
     ),
     tar_target(
       phenotype_spread,
@@ -581,11 +686,24 @@ list(
       format = "qs"
     ),
     tar_target(
-      permutations_src,
-      paste0("data/permutations-", adjustment, "/scheme=twin"),
-      format = "file"
+      permutation_runs,
+      run_permutations(
+        gram_main,
+        model_pool_table,
+        perm_tasks,
+        lrr_py,
+        permute_py,
+        models_py_env,
+        models_check,
+        covariates = covariates,
+        feature_covariates = feature_covariates
+      ),
+      pattern = map(perm_tasks),
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("models")
     ),
-    tar_target(permutations, read_permutations(permutations_src)),
+    tar_target(permutations, read_permutations(permutation_runs)),
     tar_target(
       permutation_tests,
       summarise_permutations(permutations),
@@ -648,11 +766,8 @@ list(
     get_ukb_subs(by_run, timeseries_src, n = 500),
     format = "qs"
   ),
-  tar_target(
-    qc_fd_ukb_real0,
-    get_qc_fd_ukb_real(ukb, ukb_subs),
-    deployment = "main"
-  ),
+  tar_target(ukb_dvars_src, "data/dvars/ukb.parquet", format = "file"),
+  tar_target(qc_fd_ukb_real0, get_qc_fd_ukb_real(ukb, ukb_subs, ukb_dvars_src)),
   tarchetypes::tar_group_by(qc_fd_ukb_real, qc_fd_ukb_real0, sub),
   tar_target(iter, seq_len(10), format = "qs"),
   tar_target(
@@ -667,6 +782,8 @@ list(
     threshold,
     sub
   ),
+  # On workers. mac_prep's branches get their slices of qc_fd_ukb from the
+  # main process (retrieval "auto"), so that each does not read all of it.
   tar_target(
     mac_prep,
     get_mac_prep(
@@ -674,12 +791,16 @@ list(
       timeseries_src = timeseries_src,
       type_id = type_id
     ),
-    pattern = cross(qc_fd_ukb, type_id)
+    pattern = cross(qc_fd_ukb, type_id),
+    deployment = "worker",
+    resources = worker_resources("mac")
   ),
   tar_target(
     mac0,
     get_mac(mac_prep, real = qc_fd_ukb_real, timeseries_src = timeseries_src),
-    pattern = map(mac_prep)
+    pattern = map(mac_prep),
+    deployment = "worker",
+    resources = worker_resources("mac")
   ),
   tar_target(
     mac,
@@ -768,24 +889,45 @@ list(
   tar_target(
     fig_abcd_spectrum_00,
     plot_spectrum(dplyr::filter(abcd_spectrum, ses == "Baseline")),
-    format = "qs"
+    format = "qs",
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("large")
   ),
   tar_target(
     fig_abcd_spectrum_02,
     plot_spectrum(dplyr::filter(abcd_spectrum, ses == "Year2")),
-    format = "qs"
+    format = "qs",
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("large")
   ),
   tar_target(
     fig_abcd_spectrum_04,
     plot_spectrum(dplyr::filter(abcd_spectrum, ses == "Year4")),
-    format = "qs"
+    format = "qs",
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("large")
   ),
   tar_target(
     fig_abcd_spectrum_06,
     plot_spectrum(dplyr::filter(abcd_spectrum, ses == "Year6")),
-    format = "qs"
+    format = "qs",
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("large")
   ),
-  tar_target(icc, get_icc(by_run)),
+  # psych::ICC's ANOVA on thousands of ABCD participants: 15 min or more,
+  # which would hold up the main process, so it runs on the large worker
+  # alongside abcd_spectrum (which needs by_run too).
+  tar_target(
+    icc,
+    get_icc(by_run),
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("large")
+  ),
   tar_target(
     bpm_src,
     "data/derived/abcc_phenotype/mh_t_bpm.parquet",

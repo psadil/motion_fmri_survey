@@ -47,6 +47,7 @@ read_nda <- function(src) {
 }
 
 write_demographics <- function(demographics, dst) {
+  dir.create(dirname(dst), recursive = TRUE, showWarnings = FALSE)
   readr::write_tsv(demographics, dst)
   dst
 }

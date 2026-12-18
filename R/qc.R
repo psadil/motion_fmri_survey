@@ -352,11 +352,7 @@ get_ukb_subs <- function(
     purrr::pluck("sub")
 }
 
-get_qc_fd_ukb_real <- function(
-  ukb,
-  sub_ids,
-  dvars_src = "data/dvars/ukb.parquet"
-) {
+get_qc_fd_ukb_real <- function(ukb, sub_ids, dvars_src) {
   dvars <- duckplyr::read_parquet_duckdb(dvars_src, prudence = "lavish") |>
     dplyr::filter(task == "rest", ses == 2, t > 0) |>
     dplyr::filter(sub %in% c(sub_ids)) |>

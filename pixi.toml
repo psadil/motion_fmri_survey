@@ -7,25 +7,10 @@ version = "0.1.0"
 # Builds the R packages conda-forge lacks from the recipes in recipes/.
 preview = ["pixi-build"]
 
-# Environment for the HCPYA prediction models (tools/lrr.py, tools/make_hcp_fc.py).
-# Run with: pixi run -e models python tools/lrr.py ...
-[feature.models.dependencies]
-python = "3.13.*"
-numpy = ">=2.3,<3"
-scipy = ">=1.16,<2"
-polars = ">=1.34,<2"
-scikit-learn = ">=1.8,<2"
-numba = ">=0.61"
-# 5.5.0 cannot load CIFTI files with zero spatial pixdims, which wb_command
-# writes (HCP), because Cifti2Image now validates zooms (nipy/nibabel#1596).
-nibabel = ">=5.3,<5.5"
-
-[feature.models.pypi-dependencies]
-fracridge = ">=3.0,<4"
-
 # Default environment: R for the targets pipeline and the manuscript, and the
-# Python that R calls through reticulate (the notch filter and the multitaper
-# spectra stay in Python). Replaces renv.
+# Python that R calls through reticulate (the notch filter, the multitaper
+# spectra and the HCPYA prediction models in tools/ stay in Python). Replaces
+# renv.
 # Run with: pixi run Rscript -e 'targets::tar_make()'
 [feature.pipeline.dependencies]
 # Not 4.6: conda-forge has no R 4.6 builds of report, datawizard or insight
@@ -99,6 +84,8 @@ scipy = ">=1.17.0,<2"
 polars = ">=1.38.0,<2"
 nitime = "==0.12.1"
 # pymrimisc requires nibabel; this takes it from conda-forge rather than PyPI.
+# 5.5.0 cannot load CIFTI files with zero spatial pixdims, which wb_command
+# writes (HCP), because Cifti2Image now validates zooms (nipy/nibabel#1596).
 nibabel = ">=5.3,<5.5"
 # The HCP motion reader parses Movement_Regressors.txt with pandas, as the
 # scripts that made the legacy files did (jhpce/python/survey_ingest).
@@ -107,6 +94,11 @@ pandas = ">=2.3"
 # re-activates it with a conda binary before starting Python; micromamba is that
 # binary here (rstudio/reticulate#1650).
 micromamba = "*"
+# The HCPYA prediction models (tools/lrr.py, tools/permute_lrr.py). fracridge
+# (PyPI) imports numba only for its jit option, which the models leave off.
+# 1.9: the version the models were checked with (lrr.check()).
+scikit-learn = "1.9.*"
+numba = ">=0.61"
 
 # conda-forge's osx-arm64 r-base64url build is broken (see its recipe).
 [feature.pipeline.target.osx-arm64.dependencies]
@@ -114,6 +106,14 @@ r-base64url = { path = "recipes/r-base64url" }
 
 [feature.pipeline.pypi-dependencies]
 pymrimisc = { git = "https://github.com/psadil/pymrimisc.git", rev = "233ad603a37b31ca7d0f7165c50fd878ea465da9" }
+fracridge = ">=3.0,<4"
+
+[feature.pipeline.tasks]
+# TeX for rendering the manuscript's PDF (xelatex, as the apaquarto format
+# sets). conda-forge has no TinyTeX, so it installs into the home folder
+# (~/.TinyTeX on Linux), where Quarto finds it; Quarto adds missing LaTeX
+# packages during a render. The Mac has it already.
+install-tinytex = "quarto install tinytex --no-prompt"
 
 [feature.pipeline.activation.env]
 # Without these, reticulate may pick another Python or build its own with uv.
@@ -127,4 +127,3 @@ LC_ALL = "en_US.UTF-8"
 
 [environments]
 default = ["pipeline"]
-models = ["models"]

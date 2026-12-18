@@ -169,11 +169,12 @@ model <- function(k0, k1, k2, nsub, length) {
   k0 * sqrt(1 / (1 + k1 / nsub + k2 / (nsub * length)))
 }
 
-get_performance <- function(src = "data/performance") {
-  d <- duckplyr::read_parquet_duckdb(
-    fs::dir_ls(src, glob = "*parquet", recurse = TRUE),
-    prudence = "lavish"
-  ) |>
+# Accuracy of each motion group's models (tools/lrr.py) by phenotype,
+# training-set size, and scan length (min): correlations averaged over the
+# test folds of each split and then over splits, on Fisher's z scale. `scores`
+# are the fits' scores (bind_lrr()).
+get_performance <- function(scores) {
+  scores |>
     dplyr::summarise(
       r = mean(atanh(r)),
       .by = c(nsub, length, measure, iter, low)
@@ -182,13 +183,8 @@ get_performance <- function(src = "data/performance") {
     dplyr::mutate(
       length = length / 60,
       total = nsub * length,
-      low = dplyr::replace_values(
-        low,
-        "False" ~ "High Motion",
-        "True" ~ "Low Motion"
-      )
-    ) |>
-    dplyr::collect()
+      low = dplyr::if_else(low, "Low Motion", "High Motion")
+    )
 }
 
 test_performance <- function(performance) {
@@ -299,7 +295,7 @@ optimal_design <- function(
 
 # The `ntot` participants with the lowest and with the highest mean framewise
 # displacement (ties broken by participant ID). This is the only definition of
-# the motion groups: it builds the pool exported to tools/lrr.py, and the
+# the motion groups: it builds the pool that tools/lrr.py fits, and the
 # bootstrap and permutation tests in summarise_phenotype_spread() reapply it.
 flag_motion_groups <- function(fd, sub, ntot = 700) {
   n <- length(fd)
@@ -358,17 +354,13 @@ get_model_pool <- function(
     )
 }
 
-# Input to tools/lrr.py and tools/permute_lrr.py. Phenotypes are prefixed with
-# "y_". `sibtype` sets the permutation blocks in tools/permute_lrr.py: MZ or DZ
-# for a twin (genotyped zygosity where available, otherwise self-reported), S
-# for any other participant, including a twin whose co-twin is not in the
-# pool. The file holds restricted data; data/ is not under version control.
-write_model_pool <- function(
-  model_pool,
-  key_measures,
-  hcpya_restricted,
-  dst = "data/model_pool.parquet"
-) {
+# The pool as tools/lrr.py and tools/permute_lrr.py read it (R/models.R
+# passes it to them as a temporary file). Phenotypes are prefixed with "y_".
+# `sibtype` sets the permutation blocks in tools/permute_lrr.py: MZ or DZ for a
+# twin (genotyped zygosity where available, otherwise self-reported), S for
+# any other participant, including a twin whose co-twin is not in the pool.
+# Holds restricted data.
+make_model_pool_table <- function(model_pool, key_measures, hcpya_restricted) {
   zygosity <- readr::read_csv(hcpya_restricted, show_col_types = FALSE) |>
     dplyr::select(sub = Subject, ZygositySR, ZygosityGT) |>
     dplyr::mutate(sub = as.integer(sub))
@@ -398,9 +390,7 @@ write_model_pool <- function(
       in_high,
       dplyr::all_of(key_measures)
     ) |>
-    dplyr::rename_with(\(x) paste0("y_", x), dplyr::all_of(key_measures)) |>
-    arrow::write_parquet(dst)
-  dst
+    dplyr::rename_with(\(x) paste0("y_", x), dplyr::all_of(key_measures))
 }
 
 # Design matrix for regressing covariates from the phenotypes, as in
@@ -581,26 +571,20 @@ correct_range_restriction <- function(r, u) {
 # Pooling allows scoring subsets of the test participants: those in both
 # motion groups (shared) and those in only one (exclusive). `r_fd` is the
 # accuracy of the baseline that uses mean framewise displacement alone.
-# Correlations are averaged over splits on Fisher's z scale.
-rescore_predictions <- function(src, model_pool, nsub = 600, length = 3480) {
-  files <- fs::dir_ls(
-    src,
-    recurse = TRUE,
-    regexp = paste0("length=", length, "/iter=[0-9]+/data[.]parquet$")
-  )
+# Correlations are averaged over splits on Fisher's z scale. `predictions` are
+# the fits' test-set predictions (bind_lrr()).
+rescore_predictions <- function(
+  predictions,
+  model_pool,
+  nsub = 600,
+  length = 3480
+) {
   groups <- dplyr::transmute(model_pool, sub, in_both = in_low & in_high)
 
-  d <- purrr::map(files, \(file) {
-    arrow::read_parquet(file) |>
-      dplyr::filter(.data$nsub == .env$nsub) |>
-      dplyr::mutate(
-        low = stringr::str_detect(file, "low=True"),
-        iter = as.integer(stringr::str_extract(file, "(?<=iter=)[0-9]+"))
-      )
-  }) |>
-    purrr::list_rbind() |>
+  d <- predictions |>
+    dplyr::filter(.data$nsub == .env$nsub, .data$length == .env$length) |>
     dplyr::left_join(groups, by = dplyr::join_by(sub))
-  stopifnot(!anyNA(d$in_both))
+  stopifnot(nrow(d) > 0, !anyNA(d$in_both))
 
   d |>
     dplyr::summarise(
@@ -807,7 +791,7 @@ compare_motion_groups <- function(
 # is the share of the observed difference that the weighting removes, and
 # `ess` is the effective sample size of the weights as a share of the group.
 reweight_spread <- function(
-  src,
+  predictions,
   model_pool,
   key_measures,
   rescoring,
@@ -859,20 +843,12 @@ reweight_spread <- function(
     ) |>
     tidyr::unnest(w)
 
-  files <- fs::dir_ls(
-    fs::path(src, "low=False"),
-    recurse = TRUE,
-    regexp = paste0("length=", length, "/iter=[0-9]+/data[.]parquet$")
+  predictions <- predictions |>
+    dplyr::filter(!low, .data$nsub == .env$nsub, .data$length == .env$length)
+  stopifnot(
+    nrow(predictions) > 0,
+    all(predictions$sub %in% model_pool$sub[high])
   )
-  predictions <- purrr::map(files, \(file) {
-    arrow::read_parquet(file) |>
-      dplyr::filter(.data$nsub == .env$nsub) |>
-      dplyr::mutate(
-        iter = as.integer(stringr::str_extract(file, "(?<=iter=)[0-9]+"))
-      )
-  }) |>
-    purrr::list_rbind()
-  stopifnot(all(predictions$sub %in% model_pool$sub[high]))
 
   weighted_cor <- function(a, b, w) {
     w <- w / sum(w)
@@ -942,17 +918,13 @@ reweight_spread <- function(
 
 # Accuracy of the motion groups' models in permutations of mean framewise
 # displacement (tools/permute_lrr.py): one row per permutation and phenotype,
-# with permutation 0 the observed grouping. All files must come from one run
-# (scheme, seed, splits, training-set size, and scan length).
-read_permutations <- function(src) {
-  files <- fs::dir_ls(src, regexp = "perm=[0-9]+[.]parquet$")
-  d <- arrow::open_dataset(as.character(files)) |>
-    dplyr::collect() |>
+# with permutation 0 the observed grouping. `runs` are the rows of every
+# branch of run_permutations(), which must share their settings (scheme,
+# seed, splits, training-set size, scan length, and adjustments).
+read_permutations <- function(runs) {
+  d <- runs |>
     dplyr::mutate(perm = as.integer(perm)) |>
     dplyr::arrange(perm, measure)
-  # Files from before the motion adjustments lack the covariates columns, and
-  # files from before the inner loop re-estimated the adjustments (and the
-  # grid of fractions was extended) lack adjust_within and fracs
   settings <- c(
     "scheme",
     "seed",
@@ -965,7 +937,7 @@ read_permutations <- function(src) {
     "adjust_within"
   )
   stopifnot(
-    nrow(dplyr::distinct(d, dplyr::across(dplyr::any_of(settings)))) == 1,
+    nrow(dplyr::distinct(d, dplyr::across(dplyr::all_of(settings)))) == 1,
     0 %in% d$perm,
     all(dplyr::count(d, perm)$n == dplyr::n_distinct(d$measure)),
     !anyNA(d)

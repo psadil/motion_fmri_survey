@@ -30,6 +30,9 @@ data/motion/sourcedata
 **/**pycache**
 # the manuscript project's targets store, local to each machine
 /_targets/
+# SLURM logs of the manuscript project's main job and workers (run.sbatch),
+# which hold participant IDs
+/logs/
 # jhpce targets project: its store, batch files and SLURM logs hold
 # participant IDs
 jhpce/_targets/

@@ -2,8 +2,8 @@
 
 Fits fractional ridge regression from functional connectivity (FC) to the 18
 HCPYA phenotypes, separately for the low- and high-motion groups defined in
-data/model_pool.parquet (target `model_pool_parquet` in _targets.R). Results
-feed fig-performance and the phenotype-spread analysis in index.qmd.
+the model pool (target `model_pool_table` in _targets.R). Results feed
+fig-performance and the phenotype-spread analysis in index.qmd.
 
 Adapted from lrr.py in psadil/cost-of-motion so that the procedure follows
 Ooi et al. (2025, Nature), as released in the CBIG repository under
@@ -46,7 +46,7 @@ Departures from Ooi et al.:
   CBIG_LRR_frac_innerloop_cv.m reuses those residuals, so each inner-test
   participant's phenotypes helped estimate the regression applied to them.
   Here every adjustment (the covariates regressed from the phenotypes and,
-  with --feature-covariates, FD's slope removed from the features) is
+  with feature_covariates=("fd",), FD's slope removed from the features) is
   re-estimated on the training participants of every inner fold, as on those
   of every outer fold. Estimated once per outer fold, FD's slope leaves the
   adjusted features of the outer training set summing to zero when weighted
@@ -60,7 +60,7 @@ Departures from Ooi et al.:
 - Baseline. Each (residualized) phenotype is also predicted from mean
   framewise displacement (FD) alone, fit by least squares on the same
   training participants (r_fd and predictive_cod_fd). When FD is regressed
-  from the phenotypes (--covariates below), the baseline has nothing left to
+  from the phenotypes (`covariates` below), the baseline has nothing left to
   predict, and its columns are null.
 
 Implementation. The models are built from scikit-learn estimators, so that
@@ -96,7 +96,7 @@ fracridge (Rokem & Kay, 2020; version 3.0) needs to find the penalty alpha
 that gives each fraction, and predictions for new participants are
 K_new,train U diag(1 / (s^2 + alpha)) U' y. The Gram matrix of the whole pool
 is computed once per scan length, so each fit costs an eigendecomposition of
-an N x N matrix instead of an SVD of an N x 87,571 matrix. `--check`
+an N x N matrix instead of an SVD of an N x 87,571 matrix. check()
 confirms on simulated data that the models' predictions match
 fracridge.fracridge, with and without the adjustment of the features for FD;
 that the inner loop matches fracridge fit to features and phenotypes adjusted
@@ -107,9 +107,9 @@ Motion adjustments. Two options adjust the models for mean FD, the variable
 that defines the motion groups. Like the adjustment for age and sex, each is
 estimated on the training participants of every fit, outer and inner, and
 applied to its test participants.
-- `--covariates age sex fd` regresses FD from each phenotype, along with age
-  and sex.
-- `--feature-covariates fd` removes from each connectivity edge its
+- covariates=("age", "sex", "fd") regresses FD from each phenotype, along
+  with age and sex.
+- feature_covariates=("fd",) removes from each connectivity edge its
   least-squares slope on FD. Only the slope is removed, so each edge keeps
   its mean over the training participants. The model has no intercept and
   its features are not centered, so removing the means as well would change
@@ -122,27 +122,17 @@ applied to its test participants.
   n x machine epsilon x the largest, as fracridge.fracridge drops the
   corresponding singular value of P X. The `rank` column counts the
   directions each outer fit kept: n_train, or n_train - 1 with this option.
-Each file records its settings (columns covariates, feature_covariates,
-fracs, and adjust_within). Outputs with other than the default settings must
-go to other folders (--dst and --predictions), because R/cost.R reads every
-file under data/performance and data/predictions. A run refuses to add to
-files written with other settings, including files written before the grid
-of fractions was extended and the adjustments were re-estimated in the inner
-loop (fracs "0.05-1", adjust_within "outer").
+Each output records its settings (columns covariates, feature_covariates,
+fracs, and adjust_within).
 
-Each array task fits one scan length: both groups, 50 splits, all phenotypes
-and training-set sizes. Run from the repository root:
-
-    pixi run -e models python tools/lrr.py --check
-    pixi run -e models python tools/lrr.py --n-tasks
-    pixi run -e models python tools/lrr.py 0
-    # FD regressed from the phenotypes, at 58 min and N = 600 only
-    pixi run -e models python tools/lrr.py 0 --lengths 3480 --nsubs 600 \\
-        --covariates age sex fd \\
-        --dst data/performance-fd --predictions data/predictions-fd
+The targets pipeline runs the models (_targets.R, through R/models.R).
+gram_from_files() computes the pool's Gram matrix at each scan length from the
+connectivity that tools/make_hcp_fc.py writes, and fit_group() fits one motion
+group's models for a chunk of outer splits, at every phenotype and
+training-set size. The main analysis fits 50 splits at each of 29 scan
+lengths, and the motion adjustments fit them at 58 min and N = 600 only.
 """
 
-import argparse
 import logging
 import time
 from dataclasses import dataclass
@@ -367,57 +357,39 @@ SETTING_DEFAULTS = {
     "fracs": FRACS_LABEL,
     "adjust_within": ADJUST_WITHIN,
 }
-# Files written before a setting existed lack its column. They used the default
-# covariates, the fractions 0.05 to 1, and adjustments estimated once per outer
-# training set and reused in the inner loop.
-LEGACY_SETTINGS = {
-    "covariates": SETTING_DEFAULTS["covariates"],
-    "feature_covariates": SETTING_DEFAULTS["feature_covariates"],
-    "fracs": "0.05-1",
-    "adjust_within": "outer",
-}
 
 
-def read_settings(path: Path, names: list[str]) -> list[dict]:
-    """Distinct values of the settings columns `names` in an output file."""
-    schema = pl.read_parquet_schema(path)
-    return (
-        pl.scan_parquet(path)
-        .select(
-            pl.col(n) if n in schema else pl.lit(LEGACY_SETTINGS[n]).alias(n)
-            for n in names
-        )
-        .unique()
-        .collect()
-        .to_dicts()
-    )
-
-
-def load_fc(fc_src: Path, subs: np.ndarray, length: int) -> np.ndarray:
-    """Participants x edges matrix of correlations, rows in the order of `subs`.
+def read_fc(paths) -> np.ndarray:
+    """Participants x edges matrix of correlations, one row per file in `paths`.
 
     Reads the files written by tools/make_hcp_fc.py
-    (<fc_src>/sub=<sub>/length=<length>/data.parquet, columns edge and value).
+    (<out>/sub=<sub>/length=<length>/data.parquet, columns edge and value),
+    which must all have the same edges.
     """
-    paths = [fc_src / f"sub={sub}" / f"length={length}" / "data.parquet" for sub in subs]
-    missing = [int(sub) for sub, path in zip(subs, paths) if not path.exists()]
+    paths = [Path(p) for p in paths]
+    missing = [str(p) for p in paths if not p.exists()]
     if missing:
-        raise FileNotFoundError(
-            f"No FC at length={length} for {len(missing)} participants: {missing}"
-        )
+        raise FileNotFoundError(f"{len(missing)} FC files are missing: {missing}")
     edges, X = None, None
     for i, path in enumerate(paths):
         fc = pl.read_parquet(path, columns=["edge", "value"]).sort("edge")
         if edges is None:
             edges = fc.get_column("edge")
-            X = np.empty((len(subs), len(edges)))
+            X = np.empty((len(paths), len(edges)))
         elif not fc.get_column("edge").equals(edges):
             raise ValueError(f"{path} does not have the same edges as {paths[0]}")
         X[i] = fc.get_column("value").to_numpy()
-    bad = [int(sub) for sub, ok in zip(subs, np.isfinite(X).all(axis=1)) if not ok]
+    bad = [str(p) for p, ok in zip(paths, np.isfinite(X).all(axis=1)) if not ok]
     if bad:
-        raise ValueError(f"Non-finite FC at length={length} for participants {bad}")
+        raise ValueError(f"Non-finite FC in {bad}")
     return X
+
+
+def gram_from_files(paths) -> np.ndarray:
+    """Gram matrix K = X X' of the connectivity in `paths`, one participant
+    per file, with rows and columns in the order of `paths`."""
+    X = read_fc(paths)
+    return X @ X.T
 
 
 # --- cross-validation ---------------------------------------------------------
@@ -990,50 +962,51 @@ def write_atomic(frame: pl.DataFrame, path: Path) -> None:
     tmp.rename(path)
 
 
-def run_length(
+def pool_gram(K, subs, pool: pl.DataFrame) -> np.ndarray:
+    """K as a C-ordered float64 array, after checking that its rows and
+    columns (`subs`) are the pool's participants in load_pool()'s order."""
+    subs = np.asarray(subs, dtype=np.int64)
+    if not np.array_equal(subs, pool.get_column("sub").to_numpy()):
+        raise ValueError("the Gram matrix is not of the pool's participants, in its order")
+    K = np.ascontiguousarray(K, dtype=np.float64)
+    if K.shape != (len(subs), len(subs)):
+        raise ValueError(f"the Gram matrix is {K.shape}, for {len(subs)} participants")
+    return K
+
+
+def fit_group(
+    K,
+    subs,
+    pool_src,
     length: int,
-    groups: list[bool],
-    iters: list[int],
-    fc_src: Path,
-    pool_src: Path,
-    dst: Path,
-    predictions_dst: Path,
-    nsubs: list[int],
-    n_outer: int,
-    n_inner: int,
-    overwrite: bool,
+    low: bool,
+    iters,
+    scores_dst,
+    predictions_dst=None,
+    nsubs=NSUBS,
+    n_outer: int = 10,
+    n_inner: int = 10,
     covariates=DEFAULT_COVARIATES,
     feature_covariates=(),
 ) -> None:
+    """Fit one motion group's models for some outer splits at one scan length.
+
+    `K` is the Gram matrix of the pool's connectivity at `length` seconds
+    (gram_from_files()), with rows and columns in the order of `subs`, the
+    pool's participants. For each outer split in `iters`, fit_split() fits
+    the low-motion group (`low`) or the high-motion group at every phenotype
+    and training-set size in `nsubs`. Writes the scores to `scores_dst` and,
+    if given, the test-set predictions to `predictions_dst`: one parquet
+    file each, with columns low, length, and iter, and the settings.
+    """
     settings = {
         "covariates": covariate_label(covariates),
         "feature_covariates": covariate_label(feature_covariates),
         "fracs": FRACS_LABEL,
         "adjust_within": ADJUST_WITHIN,
     }
-
-    def partition(low: bool, it: int) -> Path:
-        return Path(f"low={low}") / f"length={length}" / f"iter={it}" / "data.parquet"
-
-    def finished(low: bool, it: int) -> bool:
-        path = dst / partition(low, it)
-        if overwrite or not path.exists():
-            return False
-        written = read_settings(path, list(settings))
-        if written != [settings]:
-            raise ValueError(
-                f"{path} was written with {written}, not {settings}: "
-                "move it or choose another --dst"
-            )
-        return True
-
-    todo = [(low, it) for low in groups for it in iters if not finished(low, it)]
-    if not todo:
-        logging.info(f"length={length}: all outputs exist ({settings})")
-        return
-    logging.info(f"length={length}: {len(todo)} splits to fit ({settings})")
-
-    pool = load_pool(pool_src)
+    pool = load_pool(Path(pool_src))
+    K = pool_gram(K, subs, pool)
     subs = pool.get_column("sub").to_numpy()
     measure_cols = [c for c in pool.columns if c.startswith(MEASURE_PREFIX)]
     measures = [c.removeprefix(MEASURE_PREFIX) for c in measure_cols]
@@ -1041,19 +1014,16 @@ def run_length(
     fd = pool.get_column("fd").to_numpy().astype(np.float64)
     design = covariate_matrix(pool, covariates)
     families = pool.get_column("family").cast(pl.Utf8).to_numpy()
+    rows = np.flatnonzero(pool.get_column("in_low" if low else "in_high").to_numpy())
+    labels = {
+        "low": pl.lit(bool(low)),
+        "length": pl.lit(int(length), dtype=pl.Int64),
+        **{k: pl.lit(v) for k, v in settings.items()},
+    }
 
-    start = time.perf_counter()
-    X = load_fc(fc_src, subs, length)
-    logging.info(
-        f"length={length}: loaded FC for {X.shape[0]} participants x "
-        f"{X.shape[1]} edges ({time.perf_counter() - start:.0f} s)"
-    )
-    K = X @ X.T
-    del X
-
-    for low, it in todo:
+    all_scores, all_predictions = [], []
+    for it in iters:
         start = time.perf_counter()
-        rows = np.flatnonzero(pool.get_column("in_low" if low else "in_high").to_numpy())
         scores, predictions = fit_split(
             K=K[np.ix_(rows, rows)],
             y=y[rows],
@@ -1062,20 +1032,16 @@ def run_length(
             families=families[rows],
             subs=subs[rows],
             measures=measures,
-            it=it,
-            nsubs=nsubs,
+            it=int(it),
+            nsubs=[int(n) for n in nsubs],
             n_outer=n_outer,
             n_inner=n_inner,
             fd_baseline="fd" not in covariates,
             fd_features="fd" in feature_covariates,
         )
-        scores = scores.with_columns(**{k: pl.lit(v) for k, v in settings.items()})
-        predictions = predictions.with_columns(
-            **{k: pl.lit(v) for k, v in settings.items()}
-        )
-        # Predictions first: the performance file marks a finished split
-        write_atomic(predictions, predictions_dst / partition(low, it))
-        write_atomic(scores, dst / partition(low, it))
+        iteration = pl.lit(int(it), dtype=pl.Int64)
+        all_scores.append(scores.with_columns(**labels, iter=iteration))
+        all_predictions.append(predictions.with_columns(**labels, iter=iteration))
 
         summary = (
             scores.group_by("nsub")
@@ -1093,84 +1059,6 @@ def run_length(
             f"({time.perf_counter() - start:.0f} s)\n{summary}"
         )
 
-
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description=__doc__.split("\n\n")[0],
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-    parser.add_argument("task", type=int, nargs="?", help="index into --lengths")
-    parser.add_argument("--n-tasks", action="store_true", help="print the number of tasks")
-    parser.add_argument(
-        "--check", action="store_true", help="compare with fracridge.fracridge and exit"
-    )
-    parser.add_argument("--fc", type=Path, default=Path("data/fc"))
-    parser.add_argument("--pool", type=Path, default=Path("data/model_pool.parquet"))
-    parser.add_argument("--dst", type=Path, default=Path("data/performance"))
-    parser.add_argument("--predictions", type=Path, default=Path("data/predictions"))
-    parser.add_argument("--lengths", type=int, nargs="+", default=LENGTHS)
-    parser.add_argument("--iters", type=int, nargs="+", default=list(range(N_ITER)))
-    parser.add_argument(
-        "--groups", nargs="+", choices=["low", "high"], default=["low", "high"]
-    )
-    parser.add_argument("--nsubs", type=int, nargs="+", default=NSUBS)
-    parser.add_argument("--outer-folds", type=int, default=10)
-    parser.add_argument("--inner-folds", type=int, default=10)
-    parser.add_argument(
-        "--covariates",
-        nargs="+",
-        choices=COVARIATES,
-        default=list(DEFAULT_COVARIATES),
-        help="regressed from the phenotypes within each training set",
-    )
-    parser.add_argument(
-        "--feature-covariates",
-        nargs="*",
-        choices=FEATURE_COVARIATES,
-        default=[],
-        help="slope removed from the features within each training set",
-    )
-    parser.add_argument("--overwrite", action="store_true")
-    args = parser.parse_args()
-
-    if args.check:
-        check()
-        return
-    if args.n_tasks:
-        print(len(args.lengths))
-        return
-    if args.task is None:
-        parser.error("task is required unless --n-tasks or --check is given")
-    if (
-        covariate_label(args.covariates) != SETTING_DEFAULTS["covariates"]
-        or covariate_label(args.feature_covariates)
-        != SETTING_DEFAULTS["feature_covariates"]
-    ):
-        for name in ("dst", "predictions"):
-            main_dir = parser.get_default(name).resolve()
-            if getattr(args, name).resolve().is_relative_to(main_dir):
-                parser.error(
-                    f"--{name} is within {parser.get_default(name)}, which is "
-                    "read as the main analysis: choose another folder for "
-                    "these covariates"
-                )
-
-    run_length(
-        length=args.lengths[args.task],
-        groups=[g == "low" for g in args.groups],
-        iters=args.iters,
-        fc_src=args.fc,
-        pool_src=args.pool,
-        dst=args.dst,
-        predictions_dst=args.predictions,
-        nsubs=args.nsubs,
-        n_outer=args.outer_folds,
-        n_inner=args.inner_folds,
-        overwrite=args.overwrite,
-        covariates=args.covariates,
-        feature_covariates=args.feature_covariates,
-    )
-
-
-if __name__ == "__main__":
-    main()
+    write_atomic(pl.concat(all_scores), Path(scores_dst))
+    if predictions_dst is not None:
+        write_atomic(pl.concat(all_predictions), Path(predictions_dst))

@@ -7,9 +7,11 @@ information (SpaceTop's from OpenNeuro), and writes the files that the
 manuscript project (`_targets.R`) reads to `data/derived/`. It replaces the
 hand-run scripts in `data/motion` and `data/events`, and the copies of the
 tables that the manuscript project read from `data/`. The manuscript
-project's other inputs stay on the Mac: UKB, the MAC timeseries and MRIQC,
-whose raw data are not on JHPCE, the exclusion lists in `data/exclusion/`,
-and the outputs of the prediction models (`tools/`).
+project's other inputs come from the Mac: UKB, the MAC timeseries and MRIQC,
+whose raw data are not on JHPCE, and the radiology reads in
+`data/exclusion/`. The manuscript project itself, the prediction models
+included, can run on JHPCE in the same checkout once those are copied there
+(README.md, "Running on JHPCE").
 
 The numerical steps run in Python (`jhpce/python/survey_ingest`), through
 reticulate: reading the motion files, the respiratory peak and notch filter
@@ -91,7 +93,8 @@ ms.
 
 The manuscript project reads `data/derived/`. Copy the outputs there from
 JHPCE's `data/derived/`, for instance with rsync, then run the manuscript
-pipeline as usual.
+pipeline as usual. Or run the manuscript project on JHPCE, where it reads
+them in place, and copy its store back (README.md, "Running on JHPCE").
 
 The first full run's outputs (December 2026) were compared with the legacy
 files they replace and matched them to within 1e-12, except where HCPA and
