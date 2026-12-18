@@ -71,6 +71,52 @@ targets::tar_load(c(
 ))
 ```
 
+```{r}
+#| label: check-abstract
+#| include: false
+
+# Counts and rates typed into the abstract, plain-language summary, key
+# points, Introduction, tbl-overview, and Results.
+mriqc_tr <- targets::tar_read(mriqc_tr)
+n_participants <- nrow(dplyr::distinct(by_run, dataset, sub))
+n_scans <- nrow(dplyr::filter(by_run, !filtered))
+n_mriqc <- dplyr::filter(mriqc_tr, records == "all")$n_records[1]
+ukb_task_strict <- dplyr::filter(
+  lost_by_cohort,
+  dataset == "ukb",
+  type == "Task",
+  !filtered
+)$strict
+check_claim(
+  n_participants > 50000,
+  "more than 50,000 unique participants (abstract, plain-language summary, Introduction)",
+  n_participants
+)
+check_claim(
+  n_scans > 300000,
+  "more than 300,000 scans (abstract, Introduction)",
+  n_scans
+)
+check_claim(
+  n_mriqc > 1.2e6,
+  "more than 1.2 million MRIQC scans (abstract, Introduction, Results)",
+  n_mriqc
+)
+check_claim(
+  ukb_task_strict > 0.8,
+  "strict thresholds exclude over 80% of the UKB task data (abstract, plain-language summary, key points, tbl-overview, Results)",
+  ukb_task_strict
+)
+# The Discussion's "over 75% of the functional imaging data", for every UKB
+# scan type and session.
+ukb_strict <- dplyr::filter(lost_by_cohort, dataset == "ukb", !filtered)
+check_claim(
+  ukb_strict$strict > 0.75,
+  "strict motion thresholds could discard over 75% of the UKB functional imaging data (Discussion)",
+  setNames(ukb_strict$strict, paste(ukb_strict$group, ukb_strict$type))
+)
+```
+
 # Introduction
 
 Functional magnetic resonance imaging (fMRI) studies routinely exclude data from participants who move when scanned. This decision is framed as quality control, based on the well-established finding that head motion introduces artifacts into fMRI data through multiple mechanisms, including signal intermixing and spin history effects\ [@friston_movement-related_1996; @maknojia_resting_2019]. These artifacts can take multiple forms and interact in complex ways with both acquisition parameters and participant neuroanatomy\ [@faraji-dana_interactions_2016; @faraji-dana_robust_2016; @havsteen_movement_2017], and failure to account for them can substantially bias results\ [@power_spurious_2012; @siegel_data_2017; @van_influence_2012; @weinberger_finding_2016; @makowski_head_2019; @nebel_accounting_2022; @chyzhyk_remove_2022]. To mitigate these effects, numerous prospective and retrospective methods have been developed\ [@reddy_denoising_2023; @yang_automating_2024; @maknojia_resting_2019; @ciric_benchmarking_2017; @muschelli_neuroimage_2014; @pruim_ica-aroma_2015; @parkes_evaluation_2018; @yan_comprehensive_2013; @white_promo_2010; @chyzhyk_remove_2022; @ramduny_representing_2025]. However, no existing approach fully eliminates motion-related bias\ [@power_critical_2020], and exclusion of high-motion participants remains common. Motion is thus not only a source of image degradation but also a potential source of systematic sample selection, a consequence that has received far less attention.
@@ -82,6 +128,43 @@ Unfortunately, participant motion correlates systematically with demographic and
 Consider the case of the ABCD Study®, which, to our knowledge, is the only population-level dataset that has been used to explore these relationships between motion, participant characteristics, motion-based exclusion, and biased downstream inferences\ [@peverill_balancing_2025]. One of the strengths of the ABCD study design is the use of multi-stage probability sampling, which resulted in a sample population that approximately represents the US\ [@garavan_recruiting_2018]. Although this approximate matching is imperfect\ [@gard_weight_2023; @compton2019ensuring] and also conflicts with other goals of the ABCD, such as the recruitment of a relatively high proportion of children who exhibit symptoms related to mental health issues, a sample population that closely resembles the target (US) population along major axes like race and sex simplifies some analyses. However, excluding participants based on motion alters the distribution of even those characteristics that resemble the target population, like race and ethnicity\ [@cosgrove_limits_2022]. For example, non-white children were approximately twice as likely as white children to be excluded based on motion\ [@peverill_balancing_2025]. In some circumstances, such losses can be mitigated by statistical techniques\ [@gard_weight_2023; @lewinn_sample_2017; @nebel_accounting_2022]. But there remains a need to understand the prevalence of these issues in datasets beyond the ABCD, to understand how routine preprocessing decisions shape representativeness and, ultimately, to understand the generalizability of conclusions drawn from population neuroimaging studies.
 
 Here, we sought to understand the scope of these issues across the neuroimaging field, exploring the extent to which motion acts as a population-level filter (that is, a non-random selection mechanism that determines which participants remain available for analyses). To do this, we survey head motion across six prominent, publicly available datasets spanning childhood through older adulthood: the Human Connectome Project-Young Adult\ [HCPYA @marcus_human_2013], UK Biobank\ [UKB @alfaro_image_2018], Human Connectome Project in Development\ [HCPD @harms_extending_2018], Human Connectome Project in Aging\ [HCPA @harms_extending_2018], the Adolescent Brain Cognitive Development\ [ABCD @casey_adolescent_2018] study, and the Spatial Topology (SpaceTop) project\ [@jung_spacetop_2025]. Together, these datasets comprise more than 50,000 unique participants and more than 300,000 scans. We further benchmark our findings against motion distributions reported by MRIQC\ [@esteban_mriqc_2017], which, as of writing, aggregates data from over 1.2 million scans. By quantifying motion across large-scale cohorts, we assess both its magnitude and its demographic consequences under commonly applied exclusion thresholds. We address four questions ([@tbl-overview]): (A) How much do participants move across major datasets? (B) In these datasets, which participant characteristics are related to motion? (C) Which demographic groups are disproportionately excluded? and (D) What are the implications for sample composition and downstream inference? We find that exclusion is both substantial and demographically patterned, with negative implications for the generalizability of population neuroimaging findings.
+
+```{r}
+#| label: check-overview
+#| include: false
+
+# Sample sizes and power to detect r = 0.1 in the HCPA and HCPD, typed into
+# tbl-overview.
+power_r01 <- fig_power$data |>
+  dplyr::filter(dataset %in% c("HCPA", "HCPD")) |>
+  dplyr::mutate(power = pwr::pwr.r.test(n = n, r = 0.1)$power)
+power_range <- function(filtered, regime) {
+  dplyr::filter(power_r01, Filtered == filtered, name == regime)$power |>
+    range() |>
+    sprintf(fmt = "%.2f")
+}
+n_full <- dplyr::filter(power_r01, !Filtered, name == "none")$n
+check_claim(
+  n_full >= 600 & n_full <= 800,
+  "smaller (600--800 participant) datasets (tbl-overview)",
+  n_full
+)
+check_claim(
+  identical(power_range(FALSE, "none"), c("0.70", "0.75")),
+  "power to detect r = 0.1 falls from 0.70--0.75 (tbl-overview)",
+  power_range(FALSE, "none")
+)
+check_claim(
+  identical(power_range(FALSE, "strict"), c("0.29", "0.40")),
+  "to 0.29--0.40 (tbl-overview)",
+  power_range(FALSE, "strict")
+)
+check_claim(
+  identical(power_range(TRUE, "strict"), c("0.47", "0.55")),
+  "or to 0.47--0.55 with filtered motion (tbl-overview)",
+  power_range(TRUE, "strict")
+)
+```
 
 ::: {#tbl-overview after-caption-space="12pt"}
 +---------------------------+--------------------------------------------------------------------------------------------+
@@ -134,6 +217,35 @@ From each dataset, participants were excluded from the analyses if key demograph
 
 Informed consent was obtained from all participants for being included in each dataset analyzed here.
 
+```{r}
+#| label: check-ages
+#| include: false
+
+# Age ranges typed into the dataset descriptions, which the analysed
+# participants span (ages floored to whole years).
+age_span <- function(ds) {
+  dplyr::filter(demographics, dataset == ds)$age |>
+    range() |>
+    floor() |>
+    paste(collapse = "--")
+}
+check_claim(
+  age_span("hcpya") == "22--37",
+  "HCPYA participants aged 22--37 years (Methods)",
+  age_span("hcpya")
+)
+check_claim(
+  age_span("hcpd") == "5--21",
+  "HCPD participants aged 5--21 years (Methods)",
+  age_span("hcpd")
+)
+check_claim(
+  age_span("hcpa") == "36--100",
+  "HCPA participants aged 36--100 (Methods)",
+  age_span("hcpa")
+)
+```
+
 ### The HCP Young Adult (HCPYA) 1200 Subjects Data Release
 
 The HCPYA comprises `r dplyr::filter(orig_counts, dataset=="hcpya") |> purrr::pluck("n")` participants aged 22--37 years. Whole-brain EPI data were acquired on a Siemens Skyra \SI{3}{\tesla} scanner at Washington University in St. Louis with TR=\SI{720}{\milli\second}, TE=\SI{33.1}{\milli\second}, flip angle=\SI{52}{\degree}, \SI{2}{\milli\meter} isotropic voxels, 72 slices, and a multi-band acceleration factor of 8. For each task, two runs were acquired with opposite phase-encoding directions (LR and RL). Full acquisition details are provided in\ [@setsompop_blipped_2012; @moeller_multiband_2010; @feinberg_multiplexed_2010; @xu_highly_2012].
@@ -144,7 +256,27 @@ The HCPYA dataset provides the variable gender for each participant, which we re
 
 #### Exclusions
 
-Participants were excluded for being flagged for exhibiting any of several of the quality control issues identified by the Human Connectome Project (`r dplyr::filter(orig_counts, dataset=="hcpya") |> purrr::pluck("n") - dplyr::filter(by_run, dataset=="hcpya") |> dplyr::distinct(sub) |> dplyr::count() |> purrr::pluck("n")` participants with anatomical anomalies, segmentation and surface quality control issues, or head coil instabilities).
+```{r}
+#| label: hcpya-exclusions
+#| include: false
+
+# HCPYA participants excluded for the QC_Issue codes and for HCP's known
+# issues, and the runs dropped for the known issues. Together, the two
+# exclusions must account for every participant with fMRI data who was not
+# analysed.
+hcpya_drops <- targets::tar_read(hcpya_exclusion_counts)
+check_claim(
+  hcpya_drops$n_lost == hcpya_drops$n_qc + hcpya_drops$n_known_issues,
+  "HCPYA participants were excluded for the QC_Issue codes or the known issues (Methods, Exclusions)",
+  c(
+    not_analysed = hcpya_drops$n_lost,
+    qc = hcpya_drops$n_qc,
+    known_issues = hcpya_drops$n_known_issues
+  )
+)
+```
+
+Participants were excluded for being flagged for exhibiting any of several of the quality control issues identified by the Human Connectome Project (`r hcpya_drops$n_qc` participants with anatomical anomalies, segmentation and surface quality control issues, or head coil instabilities). We also excluded the data that the project's [list of known issues](https://wiki.humanconnectome.org/docs/HCP%20Data%20Release%20Updates%20Known%20Issues%20and%20Planned%20fixes.html) marks as unusable: all runs of `r hcpya_drops$n_known_issues` more participants whose RL runs had been preprocessed with the wrong phase-encoding direction, and `r hcpya_drops$n_known_issues_runs` task runs with incomplete brain coverage or other problems from `r hcpya_drops$n_known_issues_runs_participants` other participants.
 
 ### The HCP in Development (HCPD)
 
@@ -260,6 +392,27 @@ To examine factors related to motion and assess the stability of motion as a tra
 ## Assessing the Consistency of Head Motion Across Runs and Sessions
 
 To assess the short-term reliability of motion, we measured the intraclass correlation coefficient (ICC) for average FD across the four resting-state runs of each HCP dataset, which were collected in two imaging sessions, and across the four resting-state runs within each ABCD session; in both cases, we included only participants with all four runs. In the HCPD, the 5- to 7-year-olds, whose resting-state protocol differed (@sec-datasets), were not included. In the ABCD, participants with fewer than four runs in a session (most participants at baseline and Year 2) moved more on average than those with all four, so these ICCs describe participants with complete data. We used the single-measure, two-way consistency ICC\ [ICC(C,1), @mcgraw_forming_1996; equivalent to ICC(3,1) of @shrout_intraclass_1979], computed with the `psych` package\ [@revelle_psych_2026] from an analysis of variance with participants and runs as factors. This ICC removes systematic differences between runs, such as a general increase in motion over the course of a session, and so asks whether participants keep their motion relative to one another, that is, whether motion is a stable individual difference. Each ICC is reported with a \SI{95}{\percent} confidence interval derived from the $F$ distribution\ [@mcgraw_forming_1996] and with the $F$-test from this analysis of variance (the between-participant mean square divided by the residual mean square), which tests the null hypothesis that the ICC is zero (that is, that participants do not differ consistently in average FD).
+
+```{r}
+#| label: check-icc-sample
+#| include: false
+
+# Participants with every session's first resting-state run, as a share of
+# each dataset's participants: "about a tenth".
+complete_share <- c(
+  ukb = dplyr::filter(icc, dataset == "ukb")$df1 + 1,
+  abcd = dplyr::filter(icc, dataset == "abcd", is.na(ses))$df1 + 1
+) /
+  c(
+    ukb = dplyr::n_distinct(by_run$sub[by_run$dataset == "ukb"]),
+    abcd = dplyr::n_distinct(by_run$sub[by_run$dataset == "abcd"])
+  )
+check_claim(
+  round(complete_share, 1) == 0.1,
+  "about a tenth of each sample (Methods, consistency across sessions)",
+  complete_share
+)
+```
 
 To assess the reliability of motion across sessions separated by years, we computed the same ICC for average FD in the first resting-state run of each session (in the UKB, the only one), with sessions in place of runs, in the ABCD (four sessions) and the UKB (two sessions). Here, the ICC also removes changes in average motion between sessions, such as the decline in motion as ABCD participants grew older. These ICCs include only participants whose first resting-state run was available at every session (`r format(dplyr::filter(icc, dataset == "ukb")$df1 + 1, big.mark = ",")` in the UKB and `r format(dplyr::filter(icc, dataset == "abcd", is.na(ses))$df1 + 1, big.mark = ",")` in the ABCD, about a tenth of each sample); most of the other participants had no data from the last session (session 3, the second imaging visit, in the UKB; Year 6 in the ABCD). Participants with complete data may differ from the others, so these ICCs describe the consistency of motion among participants with complete data. All ICCs were computed from raw FD, without the respiratory filter (@sec-filter).
 
@@ -403,6 +556,30 @@ Motion Over Time Within Scans. Lines trace the median framewise displacement (FD
 
 In general, motion tended to increase throughout a session, such that later runs showed more motion than earlier ones (@fig-by-run-detail and @fig-all-by-time-hcpya through @fig-all-by-time-spacetop). For example, in all four ABCD sessions, average motion increased progressively across resting-state runs. Likewise, in the first session of SpaceTop, each social run after the second exhibited higher average motion than the previous one. This progressive increase suggests fatigue, reduced compliance, or discomfort as plausible contributors to within-session motion drift. However, this pattern did not hold for the resting-state scans in the HCPD and HCPA datasets, where the second resting-state run often had somewhat less motion than the first, suggesting that session structure and scheduling may modulate temporal patterns of movement.
 
+```{r}
+#| label: check-drift
+#| include: false
+
+# HCPA median FD at the end of the resting-state and CARIT scans relative to
+# the start (means of the last and first 5% of frames): "roughly doubled".
+by_time_hcpa <- targets::tar_read(by_time) |>
+  dplyr::filter(!filtered, dataset == "hcpa")
+drift_ratio <- function(tk) {
+  d <- by_time_hcpa |>
+    dplyr::filter(task == tk) |>
+    dplyr::summarise(m = mean(median), .by = t) |>
+    dplyr::arrange(t)
+  k <- max(1, round(nrow(d) * 0.05))
+  mean(utils::tail(d$m, k)) / mean(utils::head(d$m, k))
+}
+hcpa_drift <- c(rest = drift_ratio("rest"), carit = drift_ratio("carit"))
+check_claim(
+  round(hcpa_drift) == 2,
+  "in the HCPA, median FD roughly doubled from the start to the end of both resting-state and CARIT scans (Results)",
+  hcpa_drift
+)
+```
+
 Within many scans, motion exhibited three distinct temporal patterns (@fig-by-time; @fig-all-by-time-hcpya through @fig-all-by-time-spacetop show every task and scan). **Settling-in effects**: In some datasets, motion in the first few frames was substantially lower than in subsequent frames (e.g., UKB, @fig-by-time a, c), or conversely, higher (e.g., ABCD, @fig-by-time a). While this could reflect different initial states of participant arousal or comfort, the differences may largely be driven by differences in reference volume for motion correction across datasets (e.g., the UKB uses a separate reference image, whereas the ABCD uses the temporal average volume). **Drift**: In most datasets, motion tended to increase throughout runs (@fig-by-time a), although resting-state motion in the HCPYA was nearly flat. Temporal changes in motion could be profound: in the HCPA, median FD roughly doubled from the start to the end of both resting-state and CARIT scans (@fig-by-time a; @fig-all-by-time-hcpa). **Task-Correlated motion**: Motion was often highly correlated with the task structure. For example, the task scan in the UKB (@fig-by-time c) used identical timing for all participants, producing visible blocks of elevated motion in the cross-participant average as well as sharp spikes at the moments of individual button presses. Similarly, the HCPYA Motor task (@fig-by-time b) shows distinct motion profiles for different blocks (e.g., tongue movements vs. toe movements), illustrating how specific task demands physically perturb the head.
 
 These findings demonstrate that head motion is not a static property of a dataset but varies systematically across age, session position, and task structure. Such structured variation has important implications for how motion thresholds are applied and interpreted across large, heterogeneous cohorts.
@@ -442,6 +619,40 @@ The HCP, UKB, and ABCD datasets include multiple resting-state scans, allowing u
 
 We used the HCP and ABCD datasets to measure short-term consistency across resting-state runs collected in two imaging sessions (HCP) or within a session (ABCD). In the HCP, the ICC was `r format_icc(dplyr::filter(icc, dataset=="hcpa"))`, `r format_icc(dplyr::filter(icc, dataset=="hcpd"))`, and `r format_icc(dplyr::filter(icc, dataset=="hcpya"))`, in the HCPA, HCPD, and HCPYA, respectively. Likewise, we calculated the consistency of motion in the resting-state scans within each session of ABCD, finding values of `r format_icc(dplyr::filter(icc, dataset=="abcd", ses=="Baseline"))` at baseline, `r format_icc(dplyr::filter(icc, dataset=="abcd", ses=="Year2"))` in Year 2, `r format_icc(dplyr::filter(icc, dataset=="abcd", ses=="Year4"))` in Year 4, and `r format_icc(dplyr::filter(icc, dataset=="abcd", ses=="Year6"))` in Year 6.
 
+```{r}
+#| label: check-icc-categories
+#| include: false
+
+# The category of each ICC, as rounded in the text, by Cicchetti (1981).
+icc_category <- icc |>
+  dplyr::mutate(
+    key = paste(dataset, dplyr::coalesce(as.character(ses), "sessions")),
+    category = as.character(cut(
+      round(ICC, 2),
+      c(-Inf, 0.4, 0.6, 0.75, 1),
+      labels = c("poor", "fair", "good", "excellent"),
+      right = FALSE
+    ))
+  )
+icc_category <- setNames(icc_category$category, icc_category$key)
+icc_stated <- c(
+  "abcd Baseline" = "fair",
+  "abcd Year2" = "good",
+  "abcd Year4" = "good",
+  "abcd Year6" = "good",
+  "hcpa 1" = "good",
+  "hcpd 1" = "good",
+  "hcpya 1" = "excellent",
+  "ukb sessions" = "good",
+  "abcd sessions" = "poor"
+)
+check_claim(
+  identical(icc_category[names(icc_stated)], icc_stated),
+  "consistency across runs ranged from fair (ABCD baseline) to excellent (HCPYA) and was good in the other datasets and sessions; across the UKB sessions good; across the ABCD sessions poor (Results)",
+  icc_category
+)
+```
+
 With the UKB and ABCD, we measured reliability across sessions. In the UKB, the ICC of average FD in the resting-state scan across the two sessions was `r format_icc(dplyr::filter(icc, dataset=="ukb"))`, and in the ABCD, the ICC of average FD in the first resting-state run across the four sessions was `r format_icc(dplyr::filter(icc, dataset=="abcd", is.na(ses)))`. By these categories, consistency across runs ranged from fair (ABCD baseline) to excellent (HCPYA) and was good in the other datasets and sessions; consistency across the two UKB sessions was good, and consistency across the four ABCD sessions, which spanned six years, was poor.
 
 ::: {#fig-chart}
@@ -478,7 +689,7 @@ Average framewise displacement exhibited a U-shaped relationship with age (@fig-
 <!-- LaTeX treats a period after a capital as mid-sentence, so apa7 adds a
 second period to the run-in heading; \@ marks this one as sentence-ending. -->
 
-#### BMI`\@` {=latex}
+#### BMI`\@`{=latex}
 
 ```{r}
 #| label: tidy-bmi-motion
@@ -656,7 +867,7 @@ Strict exclusion disproportionately removed both the youngest and the oldest par
 <!-- LaTeX treats a period after a capital as mid-sentence, so apa7 adds a
 second period to the run-in heading; \@ marks this one as sentence-ending. -->
 
-#### BMI`\@` {=latex}
+#### BMI`\@`{=latex}
 
 Exclusion rose steeply with BMI in every dataset with BMI data (odds ratios per SD of BMI: `r or_range("bmi", c("HCPYA", "UKB", "HCPD", "HCPA", "ABCD"))`). In the HCPYA, \SI{`r demo_rate("HCPYA", "bmi", "Q1")`}{\percent} of runs from participants in the lowest BMI quartile would be excluded, compared with \SI{`r demo_rate("HCPYA", "bmi", "Q4")`}{\percent} in the highest quartile; in the UK Biobank, the corresponding rates were \SI{`r demo_rate("UKB", "bmi", "Q1", group = "Session 2")`}{\percent} and \SI{`r demo_rate("UKB", "bmi", "Q4", group = "Session 2")`}{\percent}. The only departure from a monotonic increase was in the HCPD, where exclusion was also elevated in the lowest BMI quartile (\SI{`r demo_rate("HCPD", "bmi", "Q1")`}{\percent}, compared with \SI{`r demo_rate("HCPD", "bmi", "Q3")`}{\percent} in the third). Because BMI rises with age during development, that quartile contained the youngest participants, and once age was taken into account, exclusion increased with BMI in the HCPD as well (odds ratio per SD: `r demo_or("HCPD", "bmi")`). Consequently, every retained sample was leaner than the full sample, by as much as \SI[per-mode=symbol]{`r demo_shift("UKB", "bmi", group = "Session 2")`}{\kilo\gram\per\square\meter} in the UKB. Because BMI is associated with a wide range of health outcomes, this disproportionate exclusion introduces the potential for systematic distortion (collider bias) in studies examining metabolic, inflammatory, or cardiovascular correlates of brain function.
 
@@ -713,6 +924,39 @@ Consequences of Motion for Data Usability and Model Performance. **(a)** Estimat
 :::
 
 To further explore the impact of exclusions on studies, we applied the economic framework presented by @ooi_longer_2025 to estimate how participant exclusion influences the cost of a study, the effect size estimated by a study, and whether the exclusion rates bias conclusions.
+
+```{r}
+#| label: check-cost
+#| include: false
+
+# Cost multipliers (fig-cost a) and usable fractions (fig-cost b).
+cost_multiplier <- targets::tar_read(cost_plot)$data
+cost_usable <- targets::tar_read(cost_lost_plot)$data
+multiplier_at <- function(ds, thr) {
+  dplyr::filter(cost_multiplier, dataset == ds, dplyr::near(threshold, thr))$price
+}
+usable_01 <- dplyr::filter(cost_usable, dplyr::near(threshold, 0.1))$cost_prop
+check_claim(
+  round(multiplier_at("abcd", 0.2), 1) == 1.5,
+  "ABCD at 0.2 mm: by about half (a factor of approximately 1.5) (Results)",
+  multiplier_at("abcd", 0.2)
+)
+check_claim(
+  multiplier_at("abcd", 0.1) > 10,
+  "ABCD at 0.1 mm: more than an order of magnitude (Results)",
+  multiplier_at("abcd", 0.1)
+)
+check_claim(
+  multiplier_at("ukb", 0.1) > 20,
+  "UKB at 0.1 mm: more than a 20-fold increase (Results)",
+  multiplier_at("ukb", 0.1)
+)
+check_claim(
+  usable_01 < 0.25,
+  "at 0.1 mm, less than one in four recruited participants contribute usable data (Results)",
+  usable_01
+)
+```
 
 To estimate the cost of a study, we set a target sample size as the number of participants within each dataset. In ABCD, applying a common threshold of \SI{0.2}{\milli\meter} average framewise displacement increased the required recruitment budget by about half (a factor of approximately 1.5) to reach the target usable sample size (@fig-cost a). A stricter threshold of \SI{0.1}{\milli\meter} increased costs by more than an order of magnitude. In the UKB, applying the same \SI{0.1}{\milli\meter} threshold would result in more than a 20-fold increase in the cost required to achieve the desired sample size. Under fixed budgets, applying a \SI{0.1}{\milli\meter} threshold would result in less than one in four recruited participants contributing usable data (@fig-cost b). Thus, estimated budgets depend heavily on expected exclusion rates, which can vary substantially across datasets and populations.
 
@@ -965,15 +1209,70 @@ Because accuracy is a correlation, it is higher when a phenotype varies more, so
 
 # Discussion
 
-The results of this survey reveal a sobering reality for large-scale fMRI research: standard quality-control procedures, when applied strictly, can lead to the exclusion of substantial portions of data, ultimately biasing analyses. That quality- or motion-based exclusion can negatively impact inferences by shifting sample composition is not novel\ [@cosgrove_limits_2022; @nebel_accounting_2022; @peverill_balancing_2025; @gard_weight_2023]; rather, the present contribution emphasizes the scale of this problem in contemporary large datasets. For example, in the UK Biobank, strict motion thresholds could discard over \SI{80}{\percent} of the functional imaging data. Motion was consistent within participants across runs, tasks, and sessions, although less so over the six years of ABCD follow-up, and it was systematically related to other participant characteristics. Excluding participants based on motion therefore introduces a tension in all datasets analyzed here, a tension between biasing results by including low-quality (high motion) data and biasing results by systematically shifting the composition of sample populations.
+The results of this survey reveal a sobering reality for large-scale fMRI research: standard quality-control procedures, when applied strictly, can lead to the exclusion of substantial portions of data, ultimately biasing analyses. That quality- or motion-based exclusion can negatively impact inferences by shifting sample composition is not novel\ [@cosgrove_limits_2022; @nebel_accounting_2022; @peverill_balancing_2025; @gard_weight_2023]; rather, the present contribution emphasizes the scale of this problem in contemporary large datasets. For example, in the UK Biobank, strict motion thresholds could discard over \SI{75}{\percent} of the functional imaging data. Motion was consistent within participants across runs, tasks, and sessions, although less so over the six years of ABCD follow-up, and it was systematically related to other participant characteristics. Excluding participants based on motion therefore introduces a tension in all datasets analyzed here, a tension between biasing results by including low-quality (high motion) data and biasing results by systematically shifting the composition of sample populations.
 
-One of the purported benefits of these datasets is their large size, both in terms of the number of participants and the depth of measurements\ [@falk_representative_2013]. These datasets may facilitate understanding conditions that are fundamentally multimodal\ [@miller_multimodal_2016]---identifying, say, not only imaging factors that are predictive of diseases, but also clarifying how those factors can interact with fixed features (e.g., genetics), or modifiable traits with a causal role (e.g., diet). However, substantial differences between sampling and target populations present analytical challenges\ [@keyes_uk_2019; @kelleher2026can; *c.f.* @fry_comparison_2017; @batty_comparison_2020]. Consider the case of the UKB and BMI, which is known to be associated with many diseases. In 2022, \SI{64}{\percent} of adults in England were overweight or obese\ [@noauthor_health_2022]. Of the people with imaging, that proportion is \SI{60}{\percent}. Among those whose resting-state scan had an average framewise displacement below \SI{0.2}{\milli\meter}, it drops to \SI{45}{\percent} (\SI{52}{\percent} when framewise displacement is computed from notch-filtered motion parameters). The systematic exclusion of individuals with higher BMI effectively removes variation linked to metabolic state from the analytic sample, potentially masking true associations between brain health and obesity-related physiology. This constitutes a form of collider bias\ [e.g., @hernan2004structural], a situation in which both the exposure of interest (e.g., a metabolic variable) and study inclusion are influenced by a common cause (BMI), and conditioning on inclusion occurs, as when high-BMI participants are excluded. This can introduce spurious associations or attenuate true ones, even when the original study sample was representative of the target population. Unfortunately, for neuroimaging, even original study samples are often not representative\ [@ricard_confronting_2023; @gard_weight_2023].
+```{r}
+#| label: ukb-overweight
+#| include: false
+
+# Percentage of UKB participants with imaging (session 2) who are overweight
+# or obese (BMI of 25 or more): all of them, and those whose resting-state
+# mean FD is below 0.2 mm, from raw and from notch-filtered motion parameters.
+ukb_bmi <- demographics |>
+  dplyr::filter(dataset == "ukb", as.character(ses) == "2") |>
+  dplyr::distinct(sub, bmi)
+ukb_low_motion <- by_run |>
+  dplyr::filter(
+    dataset == "ukb",
+    task == "rest",
+    as.character(ses) == "2",
+    loc < 0.2
+  )
+overweight_pct <- function(subs) {
+  100 * mean(ukb_bmi$bmi[ukb_bmi$sub %in% subs] >= 25, na.rm = TRUE)
+}
+ukb_overweight <- c(
+  imaging = overweight_pct(ukb_bmi$sub),
+  low = overweight_pct(ukb_low_motion$sub[!ukb_low_motion$filtered]),
+  low_filtered = overweight_pct(ukb_low_motion$sub[ukb_low_motion$filtered])
+)
+check_claim(
+  ukb_overweight[c("low", "low_filtered")] < ukb_overweight[["imaging"]],
+  "UKB: the share of overweight or obese participants drops among those with FD below 0.2 mm (Discussion)",
+  ukb_overweight
+)
+```
+
+One of the purported benefits of these datasets is their large size, both in terms of the number of participants and the depth of measurements\ [@falk_representative_2013]. These datasets may facilitate understanding conditions that are fundamentally multimodal\ [@miller_multimodal_2016]---identifying, say, not only imaging factors that are predictive of diseases, but also clarifying how those factors can interact with fixed features (e.g., genetics), or modifiable traits with a causal role (e.g., diet). However, substantial differences between sampling and target populations present analytical challenges\ [@keyes_uk_2019; @kelleher2026can; *c.f.* @fry_comparison_2017; @batty_comparison_2020]. Consider the case of the UKB and BMI, which is known to be associated with many diseases. In 2022, \SI{64}{\percent} of adults in England were overweight or obese\ [@noauthor_health_2022]. Of the people with imaging, that proportion is \SI{`r round(ukb_overweight[["imaging"]])`}{\percent}. Among those whose resting-state scan had an average framewise displacement below \SI{0.2}{\milli\meter}, it drops to \SI{`r round(ukb_overweight[["low"]])`}{\percent} (\SI{`r round(ukb_overweight[["low_filtered"]])`}{\percent} when framewise displacement is computed from notch-filtered motion parameters). The systematic exclusion of individuals with higher BMI effectively removes variation linked to metabolic state from the analytic sample, potentially masking true associations between brain health and obesity-related physiology. This constitutes a form of collider bias\ [e.g., @hernan2004structural], a situation in which both the exposure of interest (e.g., a metabolic variable) and study inclusion are influenced by a common cause (BMI), and conditioning on inclusion occurs, as when high-BMI participants are excluded. This can introduce spurious associations or attenuate true ones, even when the original study sample was representative of the target population. Unfortunately, for neuroimaging, even original study samples are often not representative\ [@ricard_confronting_2023; @gard_weight_2023].
 
 We observed widespread associations between motion (and therefore rates of exclusion) and the three demographic variables that were our focus (age, sex, and BMI), as well as several psychological and life-function variables in the HCPYA. Our observation of a relationship between motion and psychiatric variables (@fig-hcp-psych) may appear to contradict an earlier report by @shi_differences_2025, who observed no relationship between motion and either externalizing or internalizing diagnoses. This discrepancy may be attributable to several sources. First, the cohorts are substantially different: @shi_differences_2025 analyzed data from the Healthy Brain Network\ [@alexander_2017_open], which comprises children under the age of 16, whereas our analysis focused on young adults in the HCPYA dataset. In their dataset, the particularly strong relationship between motion and age in a developing cohort may have masked a relatively subtle association with diagnosis. Second, the coarse binarization of psychiatric state into a diagnosis of externalizing or internalizing may not be as sensitive as the continuous measurements analyzed in @fig-hcp-psych.
 
 This survey also points to a potential avenue for improving future datasets, which is to refine data collection protocols. We observed substantial differences in motion across the HCPD and ABCD datasets, although we do not know the source of these differences. Both datasets sample from pediatric cohorts, and controlling for the key characteristics considered here did not eliminate the dataset effects (age, sex, BMI, mental health factors), although additional confounding remains a possibility. One possibility is that aspects of the operating procedures contributed to the differences; although the ABCD followed several best practices for pediatric cohorts, such as the use of mock scanning and training\ [@gao_mock_scanner_2023; @casey_adolescent_2018], the ABCD scanning sessions are approximately twice as long as those in the HCPD (\SIrange{90}{120}{\minute} vs. \SI{45}{\minute}), and, as shown here, motion tends to increase during a scanning session\ [see also @meissner_breaks_2020]. When considering the high proportions of participants that are regularly excluded from analyses of the ABCD\ [e.g., \SIrange{40}{60}{\percent}, @marek_identifying_2019; @marek_reproducible_2022], this difference between motion in the ABCD and HCPD raises the possibility that there may be substantial value gained in further improving best-practices in neuroimaging experimental operations.
 
-For these analyses, we used the ABCD Community Collection\ [@feczko2021adolescent], which is released in parallel with the standard ABCD dataset. The standard ABCD dataset was observed to exhibit overall larger motion, exceeding \SI{0.5}{\milli\meter} in approximately 300 scans (@sec-abcc-vs-abcd). This amounts to less than \SI{1}{\percent} of the ABCD scans analyzed here, and so we suspect that the trends shown here will be largely consistent across derivative collections.
+```{r}
+#| label: check-abcc
+#| include: false
+
+# The ABCD release's resting-state motion minus ABCC's: the mean difference by
+# session, and the sessions in which ABCD's exceeds ABCC's by more than 0.5 mm
+# as a share of the ABCD scans analysed.
+abcc_summary <- targets::tar_read(abcc_vs_abcd_summary)
+abcc_gap <- dplyr::filter(abcc_summary, ses == "All")
+abcc_sessions <- dplyr::filter(abcc_summary, ses != "All")
+abcc_diff <- setNames(abcc_sessions$mean_diff, abcc_sessions$ses)
+check_claim(
+  c(abcc_diff[["Baseline"]] > 0, abcc_diff[names(abcc_diff) != "Baseline"] < 0),
+  "on average, motion in the standard ABCD dataset was larger than in the ABCC at Baseline and smaller at later sessions (Discussion)",
+  abcc_diff
+)
+check_claim(
+  abcc_gap$n_over / abcc_gap$n_runs < 0.01,
+  "less than 1% of the ABCD scans analyzed here (Discussion)",
+  abcc_gap$n_over / abcc_gap$n_runs
+)
+```
+
+For these analyses, we used the ABCD Community Collection\ [@feczko2021adolescent], which is released in parallel with the standard ABCD dataset. On average, motion in the standard ABCD dataset was larger than in the ABCC at Baseline and smaller at later sessions, and it exceeded the ABCC's by more than \SI{0.5}{\milli\meter} in approximately `r signif(abcc_gap$n_over, 1)` scans (@sec-abcc-vs-abcd). This amounts to less than \SI{1}{\percent} of the ABCD scans analyzed here, and so we suspect that the trends shown here will be largely consistent across derivative collections.
 
 Beyond the overall magnitude of motion, the temporal structure of motion within scans has practical consequences that deserve attention. Across datasets, motion tended to increase throughout sessions. A drift pattern means that exclusion based on average framewise displacement will disproportionately penalize longer scans, since later frames contribute disproportionately to the mean. This leads to a situation in which studies that collect more data per participant may face higher exclusion rates, thereby counteracting the statistical benefits of longer acquisition\ [@ooi_longer_2025]. Similarly, the task-correlated motion observed across several datasets, visible as sharp spikes at button presses and elevated motion during specific task blocks, implies that exclusion rates will differ systematically between tasks even within the same participant and session. A participant retained for resting-state analysis may be excluded from task analysis, or vice versa, introducing inconsistencies in sample composition that are rarely reported. Note also that our displays of task-correlated motion (@fig-by-time b, c; @fig-all-by-time-hcpya through @fig-all-by-time-spacetop) show a conservative view of the effect, as no effort was made to account for variable task timing by aligning the motion timecourses across participants. These patterns collectively argue for exclusion criteria adapted to scan type, task structure, and acquisition length, rather than applied uniformly.
 

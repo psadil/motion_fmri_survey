@@ -872,6 +872,29 @@ get_icc <- function(by_run) {
 }
 
 
+# Stops the render when a statement typed into index.qmd no longer matches the
+# data. `ok` holds the checks, `claim` quotes the statement and says where it
+# appears, and `value` gives the current value(s) for the message.
+check_claim <- function(ok, claim, value) {
+  if (length(ok) == 0 || !isTRUE(all(ok))) {
+    if (is.numeric(value)) {
+      value <- signif(value, 3)
+    }
+    if (!is.null(names(value))) {
+      value <- paste(names(value), value, sep = " = ")
+    }
+    stop(
+      "index.qmd: \"",
+      claim,
+      "\" no longer matches the data (now ",
+      paste(value, collapse = ", "),
+      "). Update the text and this check.",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
+}
+
 format_icc <- function(row) {
   p <- if (row$p < 0.001) "p < 0.001" else sprintf("p = %.3f", row$p)
   glue::glue(
@@ -990,7 +1013,10 @@ get_rest_fit <- function(by_run, demographics) {
   )
 }
 
-plot_abcc_abcd <- function(abcd, mr_y_qc__mot) {
+# For each ABCD participant and session, the resting-state mean framewise
+# displacement from the ABCC motion files analysed here (abcc) and from the
+# ABCD release's mr_y_qc__mot table (abcd), with their difference and average.
+get_abcc_vs_abcd <- function(abcd, mr_y_qc__mot) {
   abcc <- abcd |>
     dplyr::filter(task == "rest") |>
     dplyr::summarise(
@@ -1014,11 +1040,44 @@ plot_abcc_abcd <- function(abcd, mr_y_qc__mot) {
       names_from = dataset,
       values_from = framewise_displacement
     ) |>
-    dplyr::mutate(.diff = abcd - abcc, .avg = (abcd + abcc) / 2) |>
+    dplyr::mutate(.diff = abcd - abcc, .avg = (abcd + abcc) / 2)
+}
+
+plot_abcc_abcd <- function(abcc_vs_abcd) {
+  abcc_vs_abcd |>
     ggplot2::ggplot(ggplot2::aes(x = .avg, y = .diff)) +
     ggplot2::facet_wrap(~ses) +
     agree::geom_ba() +
     scattermore::geom_scattermore(pointsize = 2, alpha = 0.5) +
     ggplot2::ylab("Motion Difference: ABCD - ABCC (mm)") +
     ggplot2::xlab("Motion Average: (ABCD + ABCC)/2 (mm)")
+}
+
+# Among the sessions with both measures (get_abcc_vs_abcd), the number in which
+# ABCD's motion exceeds ABCC's by more than `gap` mm and the mean difference
+# (ABCD - ABCC), by session and over all sessions ("All"), next to the number
+# of ABCD runs analysed (all tasks).
+summarise_abcc_vs_abcd <- function(abcc_vs_abcd, by_run, gap = 0.5) {
+  runs <- by_run |>
+    dplyr::filter(dataset == "abcd", !filtered) |>
+    dplyr::collect() |>
+    dplyr::count(ses, name = "n_runs") |>
+    dplyr::mutate(ses = as.character(ses))
+  runs <- dplyr::bind_rows(
+    runs,
+    tibble::tibble(ses = "All", n_runs = sum(runs$n_runs))
+  )
+
+  both <- abcc_vs_abcd |>
+    dplyr::filter(!is.na(.diff)) |>
+    dplyr::mutate(ses = as.character(ses))
+
+  dplyr::bind_rows(both, dplyr::mutate(both, ses = "All")) |>
+    dplyr::summarise(
+      n_compared = dplyr::n(),
+      n_over = sum(.diff > gap),
+      mean_diff = mean(.diff),
+      .by = ses
+    ) |>
+    dplyr::left_join(runs, by = dplyr::join_by(ses))
 }

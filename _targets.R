@@ -57,18 +57,20 @@ list(
     format = "file"
   ),
   tar_target(
-    hcpya_exclusion_src,
-    "data/exclusion/hcp_ya_qc_issue_exclusion.tsv",
-    format = "file"
-  ),
-  tar_target(
     hcpya_exclusion,
-    get_hcpya_exclusion_by_other(hcpya_exclusion_src),
+    get_hcpya_exclusion_by_other(hcpya_unrestricted),
     deployment = "main"
   ),
+  # The participants and runs that HCP lists as unusable (known issues page).
+  tar_target(hcpya_known_issues, get_hcpya_known_issues()),
   tar_target(
     hcpya,
-    get_hcp(hcpya_source, hcpya_exclusion, scans = hcpya_scans_src),
+    get_hcp(
+      hcpya_source,
+      hcpya_exclusion,
+      scans = hcpya_scans_src,
+      known_issues = hcpya_known_issues
+    ),
     deployment = "main"
   ),
   tar_target(
@@ -237,7 +239,6 @@ list(
     write_demographics(demographics, "data/demographics/demographics.tsv"),
     format = "file"
   ),
-  tar_target(mriqc_bold, get_mriqc_bold()),
   tar_target(
     lost_strict,
     get_lost_strict(datasets, by_run = by_run),
@@ -304,6 +305,8 @@ list(
     get_ukb_spectrum(src = ukb_spectrum_src, ukb = ukb, by_run = by_run)
   ),
   tar_target(mriqc_src, "data/bold", format = "file"),
+  # MRIQC's scan count, and the share of its scans with a TR of at least 1.5 s.
+  tar_target(mriqc_tr, summarise_mriqc_tr(mriqc_src)),
   tar_target(
     fig_age_chart,
     make_fig_demographics(by_run, demographics, mriqc_src),
@@ -700,6 +703,17 @@ list(
       hcpd_source = hcpd_source
     )
   ),
+  # HCPYA participants excluded for the QC_Issue codes and for the known
+  # issues, and the runs dropped for the known issues (Methods, Exclusions).
+  tar_target(
+    hcpya_exclusion_counts,
+    count_hcpya_exclusions(
+      hcpya_source,
+      hcpya_exclusion,
+      hcpya_known_issues,
+      by_run
+    )
+  ),
   # The notch filter's band as applied, for the filter table (tbl-filters):
   # the jhpce project's for HCPA, HCPD, HCPYA and SpaceTop, UKB's from its
   # legacy file (R/ukb.R), and ABCD's from the ABCD Community Collection
@@ -788,6 +802,11 @@ list(
     "data/derived/abcc_phenotype/mr_y_qc__mot.parquet",
     format = "file"
   ),
-  tar_target(fig_abcc_abcd, plot_abcc_abcd(abcd, mr_y_qc__mot), format = "qs"),
+  tar_target(abcc_vs_abcd, get_abcc_vs_abcd(abcd, mr_y_qc__mot)),
+  tar_target(fig_abcc_abcd, plot_abcc_abcd(abcc_vs_abcd), format = "qs"),
+  tar_target(
+    abcc_vs_abcd_summary,
+    summarise_abcc_vs_abcd(abcc_vs_abcd, by_run)
+  ),
   tarchetypes::tar_quarto(report, quiet = FALSE)
 )
