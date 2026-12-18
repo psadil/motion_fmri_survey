@@ -9,39 +9,12 @@ get_ukb <- function(src, exclusion) {
     truncate_to_modal_lengths()
 }
 
-# The jhpce project's Python package (jhpce/python/survey_ingest), through
-# reticulate.
-SURVEY_PY <- "jhpce/python"
 UKB_TR <- 0.735
-
-survey_ingest <- function() {
-  reticulate::import_from_path("survey_ingest", path = SURVEY_PY)
-}
-
-survey_python_files <- function() {
-  list.files(
-    file.path(SURVEY_PY, "survey_ingest"),
-    pattern = "\\.py$",
-    full.names = TRUE
-  )
-}
-
-# The package's files and the versions of the Python packages that do its
-# numerical work, as in jhpce/R/python.R: a change to either recomputes
-# get_ukb_notch(). lock is pixi.lock, passed only so that a change to the
-# environment recomputes the versions.
-survey_python_env <- function(py_files, lock) {
-  force(lock)
-  list(
-    packages = unlist(survey_ingest()$io$versions()),
-    files = unname(tools::md5sum(py_files))
-  )
-}
 
 # The band that data/motion/gather.py removed from UKB's motion parameters,
 # for the filter table (tbl-filters). gather.py did not save it, so it is
-# recomputed from the legacy file's raw parameters with the jhpce project's
-# Python code, whose peaks and band follow gather.py's: each run's peak between
+# recomputed from the legacy file's raw parameters with the ingest's
+# Python code (R/ingest_python.R), whose peaks and band follow gather.py's: each run's peak between
 # 0.1 and 0.6 Hz, and for each task a band from the median to the 75th
 # percentile of participants' median peaks. To check that this is the band
 # that was applied, the runs of the first n_check participants are filtered

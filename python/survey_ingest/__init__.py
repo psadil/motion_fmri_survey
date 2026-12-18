@@ -1,4 +1,5 @@
-"""Python steps of the jhpce targets project (jhpce/_targets.R).
+"""Python steps of the ingest, the targets that read the datasets on JHPCE
+(_targets.R, R/ingest_python.R).
 
 R calls these through reticulate. Every function reads its inputs from files
 and writes one parquet file, so no data frames cross between R and Python;

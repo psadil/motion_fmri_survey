@@ -1,15 +1,18 @@
-# Tables that the manuscript project reads besides the motion and event files:
+# Tables that the pipeline reads besides the motion and event files:
 # participant information (demographics, phenotypes, quality control) and
-# where each HCP Lifespan run falls in its session. They come from the JHPCE
-# sources (SpaceTop's participants table from OpenNeuro), so that the Mac
-# needs no copy of those. Most are copied to data/derived/ as they are. The
+# where each HCP Lifespan run falls in its session. The tables of participant
+# information are read where they are on JHPCE, tracked as files, except
+# SpaceTop's, which is downloaded from OpenNeuro into the targets store. The
 # HCP Lifespan session reports are reduced to the order of the runs, as
-# HCPYA's session summaries are (hcpya_scan_order() in manifests.R).
+# HCPYA's session summaries are (hcpya_scan_order() in
+# R/ingest_manifests.R).
 
 # The ABCC phenotype tables (rawdata/phenotype/<table>.parquet) that the
-# manuscript project reads: demographics (get_abcd_demographics()), the
+# pipeline reads: demographics (get_abcd_demographics()), the
 # quality control behind ABCD's recommended exclusions (get_abcd_excl_*()),
-# mh_t_bpm (compare_datasets_fit) and mr_y_qc__mot (fig_abcc_abcd).
+# mh_t_bpm (compare_datasets_fit) and mr_y_qc__mot (fig_abcc_abcd). The
+# target abcc_phenotype tracks these files, and only these, in ABCC's folder,
+# which holds many more.
 ABCC_PHENOTYPE <- c(
   "ab_g_stc",
   "ab_p_demo",
@@ -38,27 +41,32 @@ abcc_phenotype_files <- function(root) {
   file.path(root, "rawdata", "phenotype", paste0(ABCC_PHENOTYPE, ".parquet"))
 }
 
-# Single tables, copied as they are: each one's name in data/derived/ and
-# where it is on JHPCE: NDA's tables of HCPA and HCPD (demographics and
-# vitals) and HCPYA's open-access and restricted tables.
+# Their folder, for the functions that read the tables by name (R/abcd.R).
+abcc_phenotype_dir <- function(files) {
+  dir <- unique(dirname(files))
+  if (length(dir) != 1L) {
+    stop(
+      "Expected the tables in one folder, found ",
+      length(dir),
+      call. = FALSE
+    )
+  }
+  dir
+}
+
+# Single tables, by the name of the target that tracks each one and where it
+# is on JHPCE: NDA's tables of HCPA and HCPD (demographics and vitals) and
+# HCPYA's open-access and restricted tables.
 TABLE_FILES <- c(
-  hcpa_ndar_subject01.txt = file.path(
-    ROOTS$hcpa,
-    "sourcedata",
-    "ndar_subject01.txt"
-  ),
-  hcpa_vitals01.txt = file.path(ROOTS$hcpa, "sourcedata", "vitals01.txt"),
-  hcpd_ndar_subject01.txt = file.path(
-    ROOTS$hcpd,
-    "sourcedata",
-    "ndar_subject01.txt"
-  ),
-  hcpd_vitals01.txt = file.path(ROOTS$hcpd, "sourcedata", "vitals01.txt"),
-  hcpya_unrestricted.csv = file.path(
+  hcpa_ndar_subject = file.path(ROOTS$hcpa, "sourcedata", "ndar_subject01.txt"),
+  hcpa_vitals = file.path(ROOTS$hcpa, "sourcedata", "vitals01.txt"),
+  hcpd_ndar_subject = file.path(ROOTS$hcpd, "sourcedata", "ndar_subject01.txt"),
+  hcpd_vitals = file.path(ROOTS$hcpd, "sourcedata", "vitals01.txt"),
+  hcpya_unrestricted = file.path(
     TABLE_ROOTS$hcpya,
     "unrestricted_martin_2_5_2024_10_18_12.csv"
   ),
-  hcpya_restricted.csv = file.path(
+  hcpya_restricted = file.path(
     TABLE_ROOTS$hcpya,
     "RESTRICTED_martin_2_5_2024_10_18_28.csv"
   )
@@ -70,28 +78,6 @@ SPACETOP_PARTICIPANTS_URL <- paste0(
   "https://openneuro.org/crn/datasets/ds005256/snapshots/1.1.0/files/",
   "participants.tsv"
 )
-
-# Copy each source to its destination, keeping its modification time, so that
-# copying the outputs again (rsync) skips unchanged tables. Each copy is
-# written next to its destination and then renamed, so that a failed copy
-# leaves no partial file.
-copy_files <- function(sources, dests) {
-  stopifnot(length(sources) == length(dests))
-  for (i in seq_along(sources)) {
-    dir.create(dirname(dests[[i]]), recursive = TRUE, showWarnings = FALSE)
-    tmp <- file.path(
-      dirname(dests[[i]]),
-      paste0(".", basename(dests[[i]]), ".tmp")
-    )
-    if (!file.copy(sources[[i]], tmp, overwrite = TRUE, copy.date = TRUE)) {
-      stop("Could not copy ", sources[[i]], " to ", tmp, call. = FALSE)
-    }
-    if (!file.rename(tmp, dests[[i]])) {
-      stop("Could not move ", tmp, " to ", dests[[i]], call. = FALSE)
-    }
-  }
-  dests
-}
 
 # Download url to dest, through a file next to it that is then renamed, so
 # that a failed download leaves no partial file.
@@ -108,17 +94,25 @@ download_file <- function(url, dest) {
   dest
 }
 
-# ABCC's phenotype tables go to a folder of their own, which holds only the
-# tables in ABCC_PHENOTYPE: the manuscript project tracks the whole folder.
-copy_abcc_phenotype <- function(sources, dir) {
-  dests <- copy_files(sources, file.path(dir, basename(sources)))
-  unlink(setdiff(list.files(dir, full.names = TRUE), dests))
-  dests
+# The one file of `files` whose name is `name`, for the targets that read a
+# single ABCC phenotype table.
+file_named <- function(files, name) {
+  out <- files[basename(files) == name]
+  if (length(out) != 1L) {
+    stop(
+      "Expected one file named ",
+      name,
+      ", found ",
+      length(out),
+      call. = FALSE
+    )
+  }
+  out
 }
 
 # Each HCP Lifespan participant's session report, from NDA's package list:
 # the copy in the folder of the first structural scan, as in the copies that
-# the manuscript project read before (one per participant).
+# the pipeline read before (one per participant).
 nda_session_reports <- function(package_list, root) {
   aliases <- readr::read_csv(
     package_list,

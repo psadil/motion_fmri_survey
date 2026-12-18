@@ -28,16 +28,15 @@ figures
 /.luarc.json
 data/motion/sourcedata
 **/**pycache**
-# the manuscript project's targets store, local to each machine
+# the targets store, local to each machine
 /_targets/
-# SLURM logs of the manuscript project's main job and workers (run.sbatch),
-# which hold participant IDs
+# SLURM logs of the main job and workers (run.sbatch), which hold participant
+# IDs
 /logs/
-# jhpce targets project: its store, batch files and SLURM logs hold
-# participant IDs
-jhpce/_targets/
-jhpce/work/
-jhpce/logs/
+# left from the separate ingest project, merged into _targets.R in December
+# 2026: its store, batch files and SLURM logs hold participant IDs. Delete the
+# folder where it remains.
+/jhpce/
 # rendered manuscript, and LaTeX's lists of figures and tables (endfloat)
 _manuscript/
 *.fff

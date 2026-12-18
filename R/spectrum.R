@@ -224,8 +224,8 @@ get_ukb_spectrum <- function(src, ukb, by_run) {
 }
 
 # The notch filter's band as applied, for the filter table (tbl-filters),
-# averaged across conditions (tasks): the jhpce project's bands for HCPA, HCPD,
-# HCPYA and SpaceTop (data/derived/<dataset>_notch.parquet, one row per task),
+# averaged across conditions (tasks): the ingest's bands for HCPA, HCPD,
+# HCPYA and SpaceTop (the targets notch_<dataset>, one row per task),
 # UKB's (get_ukb_notch()) and, for the ABCD, whose motion parameters the ABCD
 # Community Collection filtered, its band for each session (ABCC_BANDS).
 prep_tbl_freq_limits <- function(

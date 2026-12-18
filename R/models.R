@@ -1,7 +1,7 @@
 # The HCPYA prediction models, run by the pipeline through reticulate:
-# connectivity (tools/make_hcp_fc.py), the fractional ridge fits
-# (tools/lrr.py), and the permutation test of the motion groups
-# (tools/permute_lrr.py). The numerical work stays in Python. These functions
+# connectivity (python/make_hcp_fc.py), the fractional ridge fits
+# (python/lrr.py), and the permutation test of the motion groups
+# (python/permute_lrr.py). The numerical work stays in Python. These functions
 # pass it paths and settings, and read its outputs (parquet files in a
 # temporary folder) back into the targets store, so that a copy of the store
 # holds the results without data/fc or HCP1200.
@@ -10,7 +10,6 @@
 # script it runs (a file target) and py_env, the versions of the Python
 # packages that do the work. Changing either reruns the target.
 
-MODELS_PY <- "tools"
 MODELS_PACKAGES <- c(
   "numpy",
   "scipy",
@@ -22,7 +21,7 @@ MODELS_PACKAGES <- c(
 
 # Where the connectivity files go: one per participant and amount of data.
 FC_DIR <- "data/fc"
-# The design of the main analysis, as in tools/lrr.py (check_models()
+# The design of the main analysis, as in python/lrr.py (check_models()
 # compares them): seconds of data (2 to 58 min), training-set sizes, and outer
 # splits, fit in chunks of LRR_CHUNK splits per branch.
 FC_LENGTHS <- seq(120L, 3480L, by = 120L)
@@ -33,7 +32,7 @@ LRR_CHUNK <- 10L
 # at which the motion adjustments and the permutations are fit.
 MAIN_LENGTH <- 3480L
 MAIN_NSUB <- 600L
-# The permutation test (tools/permute_lrr.py): n_perm permutations besides
+# The permutation test (python/permute_lrr.py): n_perm permutations besides
 # the observed one (0), dealt across n_tasks branches.
 PERMUTATIONS <- list(
   n_perm = 2000L,
@@ -43,8 +42,9 @@ PERMUTATIONS <- list(
   splits = 10L
 )
 
-# HCPYA's HCP1200 folder, as in jhpce/R/config.R. Read when a target runs, so
-# that the setting is not part of what targets tracks.
+# HCPYA's HCP1200 folder, in the folder that the ingest reads (ROOTS$hcpya,
+# R/ingest_config.R). Read when a target runs, so that the setting is not part
+# of what targets tracks.
 hcp1200 <- function() {
   root <- Sys.getenv("SURVEY_ROOT_HCPYA", unset = "")
   if (!nzchar(root)) {
@@ -53,8 +53,10 @@ hcp1200 <- function() {
   file.path(root, "HCP1200")
 }
 
+# The scripts are in python/ (SURVEY_PY, R/ingest_python.R), beside the
+# ingest's package.
 models_module <- function(name) {
-  reticulate::import_from_path(name, path = MODELS_PY)
+  reticulate::import_from_path(name, path = SURVEY_PY)
 }
 
 # The versions of Python and of MODELS_PACKAGES. lock is pixi.lock, passed
@@ -68,7 +70,7 @@ models_python_env <- function(lock) {
   )
 }
 
-# Covariates as tools/lrr.py takes them, from labels such as "age+sex+fd";
+# Covariates as python/lrr.py takes them, from labels such as "age+sex+fd";
 # "none" for none.
 covariate_names <- function(label) {
   if (identical(label, "none")) {
@@ -77,8 +79,8 @@ covariate_names <- function(label) {
   strsplit(label, "+", fixed = TRUE)[[1]]
 }
 
-# tools/lrr.py's check() (its predictions against fracridge's on simulated
-# data), and that the design above matches tools/lrr.py's. The fits wait for
+# python/lrr.py's check() (its predictions against fracridge's on simulated
+# data), and that the design above matches python/lrr.py's. The fits wait for
 # it.
 check_models <- function(lrr_py, fc_py, py_env) {
   force(lrr_py)
@@ -97,7 +99,7 @@ check_models <- function(lrr_py, fc_py, py_env) {
 }
 
 # The participants whose connectivity the models read: the model pool's, in
-# the order of load_pool() in tools/lrr.py.
+# the order of load_pool() in python/lrr.py.
 pool_subs <- function(model_pool) {
   sort(model_pool$sub[model_pool$in_low | model_pool$in_high])
 }

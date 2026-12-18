@@ -376,7 +376,7 @@ Summary of Parameters Used for Notch Filtering. Each entry indicates the average
 
 <!-- NOTE FOR AUTHORS (not rendered): the entries of this table are the bands that were applied
 (R/spectrum.R prep_tbl_freq_limits), averaged across conditions: for HCPA, HCPD, HCPYA and
-SpaceTop, the jhpce project's (data/derived/<dataset>_notch.parquet, one band per condition);
+SpaceTop, the pipeline's ingest (the targets notch_<dataset>, one band per condition);
 for the UKB, the band of data/motion/gather.py, which it did not save, recomputed from the legacy
 file (R/ukb.R get_ukb_notch, which checks that it reproduces the filtered parameters); for the
 ABCD, the ABCC's band for each session (R/abcd.R ABCC_BANDS). Until December 2026 the table came
@@ -478,7 +478,7 @@ To achieve a target usable sample size $N$, the required recruitment sample is e
 ```{r}
 #| label: model-groups
 
-# Motion groups for the prediction models (tools/lrr.py), from phenotype_spread
+# Motion groups for the prediction models (python/lrr.py), from phenotype_spread
 phenotype_spread <- targets::tar_read(phenotype_spread)
 model_groups <- phenotype_spread$groups
 n_model_pool <- format(model_groups$n_pool[1], big.mark = ",")
@@ -487,7 +487,7 @@ n_model_shared <- model_groups$n_shared[1]
 model_group_fd <- function(group) {
   sprintf("%.2f", model_groups$fd[model_groups$low == group])
 }
-# Permutation tests of the motion groups' accuracy (tools/permute_lrr.py)
+# Permutation tests of the motion groups' accuracy (python/permute_lrr.py)
 permutation_tests <- targets::tar_read(permutation_tests)
 n_perm <- format(permutation_tests$settings$n_perm, big.mark = ",")
 n_splits_perm <- permutation_tests$settings$n_splits

@@ -3,12 +3,12 @@
 # dataset's run folders takes minutes to hours. Instead the lists come from
 # files that ship with the data: NDA's package list (HCPA, HCPD), the session
 # summaries (HCPYA) and the datalad index (SpaceTop). ABCC ships no list, so
-# it is listed once, in parallel SLURM jobs.
+# it is listed once, in parallel worker tasks.
 #
 # A manifest has one row per file to read: the entities that identify it in
 # the outputs, and path. Manifests are ordinary targets: targets never checks
 # them against the disk again. After a release changes, rebuild them with
-# tar_invalidate() (see jhpce/README.md). A file that a manifest lists but
+# tar_invalidate() (README.md, "The ingest"). A file that a manifest lists but
 # the disk lacks is skipped and marked "missing" in the dataset's runs table.
 
 # Task names as the legacy scripts matched them in the run folder names; the
@@ -120,8 +120,8 @@ read_hcpya_sessions <- function(root) {
 
 # Each 3T fMRI run's session and its order among the participant's runs of
 # the task (scan), from the session summary CSVs in dir. Moved from get_hcp()
-# in R/hcp.R, which reads the result (data/derived/hcpya_scans.parquet), so
-# that the manuscript project needs no copy of the CSVs.
+# in R/hcp.R, which reads the result (the target hcpya_scans), so that only
+# the ingest reads the CSVs.
 hcpya_scan_order <- function(dir) {
   files <- file.path(dir, list.files(dir, pattern = "^\\d{6}\\.csv$"))
   if (length(files) == 0) {
@@ -367,8 +367,8 @@ ABCC_SES <- c(
 )
 
 # Entities as in the legacy abcc_spectrum.parquet (sessions named, run an
-# integer); src is the file relative to root, which the manuscript project
-# parses as it did the local paths.
+# integer); src is the file relative to root, which read_abcc_sources()
+# (R/abcd.R) parses as it did the local paths.
 abcc_motion <- function(files, root) {
   src <- substring(files, nchar(root) + 2L)
   ses <- stringr::str_match(src, "/ses-([^/]+)/")[, 2]

@@ -13,7 +13,7 @@ get_abcd_entities <- function(abcd_source) {
 # The bands that the ABCD Community Collection's XCP-D removed from the motion
 # parameters, one per session, in breaths per minute (Baseline's, 0.31-0.43
 # Hz, is that of Fair et al., 2020), for the filter table
-# (prep_tbl_freq_limits()). The files that the jhpce project reads do not
+# (prep_tbl_freq_limits()). The files that the ingest reads do not
 # record them. They are the bands with which XCP-D's notch filter (scipy's
 # iirnotch, then filtfilt with constant padding over the run) turns each run's
 # raw parameters into its filtered ones, which holds for all but 11 of the
@@ -24,8 +24,8 @@ ABCC_BANDS <- tibble::tibble(
   upper_bpm = c(25.726, 25, 24, 24)
 )
 
-# The XCP-D motion files that the jhpce project read (relative to the ABCC
-# folder), from its table of runs (data/derived/abcc_runs.parquet). They stand
+# The XCP-D motion files that the ingest read (relative to the ABCC
+# folder), from its table of runs (the target runs_abcc). They stand
 # in for the list of files on disk: each run's entities are parsed from them.
 read_abcc_sources <- function(runs) {
   arrow::read_parquet(runs, col_select = c("src", "status")) |>
@@ -34,8 +34,8 @@ read_abcc_sources <- function(runs) {
     sort()
 }
 
-# abcd_motion is those files, as the jhpce project combined them
-# (data/derived/abcc.parquet): one row per frame, t counting from 0 within
+# abcd_motion is those files, as the ingest combined them
+# (the target motion_abcc): one row per frame, t counting from 0 within
 # each file (src). Its entity columns are replaced by those parsed from src,
 # as when this function read the files itself.
 get_abcd <- function(abcd_motion, abcd_source, abcd_exclusion, abcd_phenotypes) {

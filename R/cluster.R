@@ -1,13 +1,17 @@
 # Workers for the targets that set deployment = "worker" in _targets.R: the
-# MAC chain, the prediction models, ABCD's spectra, and icc. On JHPCE (where
-# sbatch is found), each worker is a SLURM job that crew.cluster submits as
-# part of a job array; elsewhere, workers are processes on this machine.
-# SURVEY_CONTROLLER (slurm or local) overrides the choice. The main process
-# runs in the job that run.sbatch submits.
+# ingest's batches, the MAC chain, the prediction models, ABCD's spectra, and
+# icc. On JHPCE (where sbatch is found), each worker is a SLURM job that
+# crew.cluster submits as part of a job array; elsewhere, workers are processes
+# on this machine. SURVEY_CONTROLLER (slurm or local) overrides the choice. The
+# main process runs in the job that run.sbatch submits.
 #
-# Workers come in three kinds, each with its own controller, so that each asks
+# Workers come in four kinds, each with its own controller, so that each asks
 # SLURM for about the memory its tasks use (JHPCE flags jobs that request
 # much more than they use):
+# - ingest: reading the motion and event files of HCPA, HCPD, HCPYA, SpaceTop
+#   and ABCC in batches, their peaks, notch filter and spectra, and listing
+#   ABCC's files, 1,292 tasks of seconds to 41 min (ABCC's raw batches, which
+#   took 12 min at the median on JHPCE, 2026-12-17);
 # - mac: the MAC chain (mac_prep and mac0), 25,560 tasks of seconds each;
 # - models: the connectivity, the Gram matrices, the fits, and the
 #   permutations, tasks of seconds (connectivity) to about 13 min on the Mac
@@ -17,13 +21,15 @@
 #   becomes ready with abcd_spectrum, so the two run in the same job.
 # The memory defaults are about 1.3 times the largest peak measured for a task
 # of each kind, in a fresh R process loaded as a worker is (on the Mac,
-# 2026-12-17; the largest of the process's maximum resident set size, its peak
-# memory footprint and R's peak heap): mac 0.59 GB (mac0), models 1.22 GB
-# (gram, at 859 participants), large 49 GB (abcd_spectrum: R's heap peaked at
-# 47.8 GB, the process's footprint at 49.1 GB). A task whose worker stops
-# before it finishes, for instance when SLURM stops a job for exceeding its
-# memory, runs again on its kind's backup controller, whose workers have twice
-# the memory and start only when a task needs one.
+# 2026-12-17 and 2026-12-18; the largest of the process's maximum resident set
+# size, its peak memory footprint and R's peak heap): ingest 0.80 GB (the
+# spectra of a batch of 1,000 ABCC runs of 400 frames; ABCC's runs have up to
+# 445), mac 0.59 GB (mac0), models 1.22 GB (gram, at 859 participants), large
+# 49 GB (abcd_spectrum: R's heap peaked at 47.8 GB, the process's footprint at
+# 49.1 GB). A task whose worker stops before it finishes, for instance when
+# SLURM stops a job for exceeding its memory, runs again on its kind's backup
+# controller, whose workers have twice the memory and start only when a task
+# needs one.
 
 survey_setting <- function(name, default) {
   value <- Sys.getenv(name, unset = "")
@@ -37,7 +43,7 @@ CLUSTER <- list(
   ),
   partition = survey_setting("SURVEY_PARTITION", "shared"),
   # Intel nodes, as for the main job (run.sbatch): code can fail with "Illegal
-  # instruction" on other nodes (as tools/make_hcp_fc.py did). "none" allows
+  # instruction" on other nodes (as python/make_hcp_fc.py did). "none" allows
   # any node.
   constraint = sub(
     "^none$",
@@ -45,18 +51,22 @@ CLUSTER <- list(
     survey_setting("SURVEY_SLURM_CONSTRAINT", "intel")
   ),
   # SLURM's time limit for each worker, and how long a worker keeps taking
-  # tasks: less than the limit by more than twice the longest task (a
-  # permutation task, about 13 min on the Mac), so that no task runs into the
+  # tasks: less than the limit by more than twice the longest task (one of
+  # ABCC's raw batches, up to 41 min on JHPCE), so that no task runs into the
   # limit.
   minutes = as.integer(survey_setting("SURVEY_WORKER_MINUTES", "240")),
   wall_minutes = as.integer(survey_setting(
     "SURVEY_WORKER_WALL_MINUTES",
-    "180"
+    "150"
   )),
   log_dir = survey_setting("SURVEY_LOGS", "logs"),
   local_workers = as.integer(survey_setting("SURVEY_LOCAL_WORKERS", "4")),
   # Workers and memory (GB) of each kind
   kinds = list(
+    ingest = list(
+      workers = as.integer(survey_setting("SURVEY_INGEST_WORKERS", "50")),
+      memory = as.numeric(survey_setting("SURVEY_INGEST_MEMORY", "1.1"))
+    ),
     mac = list(
       workers = as.integer(survey_setting("SURVEY_MAC_WORKERS", "25")),
       memory = as.numeric(survey_setting("SURVEY_MAC_MEMORY", "0.8"))
@@ -117,11 +127,16 @@ slurm_controller <- function(
     garbage_collection = TRUE,
     crashes_max = crashes_max,
     backup = backup,
-    # No TLS, as in jhpce/R/controllers.R: with crew's automatic TLS, workers
-    # that connect at the same time, as those of a job array do, fail with
-    # "Peer could not be authenticated". Tasks (R commands and the paths of
-    # the files they read and write) and their results cross JHPCE's internal
-    # network unencrypted; the data stay on its storage.
+    # No TLS. With crew's automatic TLS (crew 1.3.3, mirai 2.7.4, nanonext
+    # 1.10.4), most workers that connect at the same time, as those of a job
+    # array do, fail with "Peer could not be authenticated", and later ones
+    # can fail too: on JHPCE, 50 of 51 of the ingest's workers failed and the
+    # run stalled. Tasks and what they return cross JHPCE's internal network
+    # unencrypted: R commands, the paths of the files they read and write,
+    # and the values that some get from the main process, which include
+    # participant IDs (fc's branches) and the slices of UKB's motion that
+    # mac_prep's branches get. Other data stay on JHPCE's storage, which the
+    # workers read and write themselves.
     tls = crew::crew_tls(mode = "none"),
     options_cluster = crew.cluster::crew_options_slurm(
       # crew.cluster puts these lines right after its #SBATCH lines.

@@ -9,7 +9,7 @@ preview = ["pixi-build"]
 
 # Default environment: R for the targets pipeline and the manuscript, and the
 # Python that R calls through reticulate (the notch filter, the multitaper
-# spectra and the HCPYA prediction models in tools/ stay in Python). Replaces
+# spectra and the HCPYA prediction models in python/ stay in Python). Replaces
 # renv.
 # Run with: pixi run Rscript -e 'targets::tar_make()'
 [feature.pipeline.dependencies]
@@ -88,13 +88,13 @@ nitime = "==0.12.1"
 # writes (HCP), because Cifti2Image now validates zooms (nipy/nibabel#1596).
 nibabel = ">=5.3,<5.5"
 # The HCP motion reader parses Movement_Regressors.txt with pandas, as the
-# scripts that made the legacy files did (jhpce/python/survey_ingest).
+# scripts that made the legacy files did (python/survey_ingest).
 pandas = ">=2.3"
 # reticulate sees conda-meta/ in a pixi environment, takes it for conda's, and
 # re-activates it with a conda binary before starting Python; micromamba is that
 # binary here (rstudio/reticulate#1650).
 micromamba = "*"
-# The HCPYA prediction models (tools/lrr.py, tools/permute_lrr.py). fracridge
+# The HCPYA prediction models (python/lrr.py, python/permute_lrr.py). fracridge
 # (PyPI) imports numba only for its jit option, which the models leave off.
 # 1.9: the version the models were checked with (lrr.check()).
 scikit-learn = "1.9.*"

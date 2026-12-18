@@ -127,7 +127,7 @@ fracs, and adjust_within).
 
 The targets pipeline runs the models (_targets.R, through R/models.R).
 gram_from_files() computes the pool's Gram matrix at each scan length from the
-connectivity that tools/make_hcp_fc.py writes, and fit_group() fits one motion
+connectivity that python/make_hcp_fc.py writes, and fit_group() fits one motion
 group's models for a chunk of outer splits, at every phenotype and
 training-set size. The main analysis fits 50 splits at each of 29 scan
 lengths, and the motion adjustments fit them at 58 min and N = 600 only.
@@ -362,7 +362,7 @@ SETTING_DEFAULTS = {
 def read_fc(paths) -> np.ndarray:
     """Participants x edges matrix of correlations, one row per file in `paths`.
 
-    Reads the files written by tools/make_hcp_fc.py
+    Reads the files written by python/make_hcp_fc.py
     (<out>/sub=<sub>/length=<length>/data.parquet, columns edge and value),
     which must all have the same edges.
     """

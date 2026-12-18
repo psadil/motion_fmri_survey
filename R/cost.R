@@ -169,7 +169,7 @@ model <- function(k0, k1, k2, nsub, length) {
   k0 * sqrt(1 / (1 + k1 / nsub + k2 / (nsub * length)))
 }
 
-# Accuracy of each motion group's models (tools/lrr.py) by phenotype,
+# Accuracy of each motion group's models (python/lrr.py) by phenotype,
 # training-set size, and scan length (min): correlations averaged over the
 # test folds of each split and then over splits, on Fisher's z scale. `scores`
 # are the fits' scores (bind_lrr()).
@@ -295,7 +295,7 @@ optimal_design <- function(
 
 # The `ntot` participants with the lowest and with the highest mean framewise
 # displacement (ties broken by participant ID). This is the only definition of
-# the motion groups: it builds the pool that tools/lrr.py fits, and the
+# the motion groups: it builds the pool that python/lrr.py fits, and the
 # bootstrap and permutation tests in summarise_phenotype_spread() reapply it.
 flag_motion_groups <- function(fd, sub, ntot = 700) {
   n <- length(fd)
@@ -354,9 +354,9 @@ get_model_pool <- function(
     )
 }
 
-# The pool as tools/lrr.py and tools/permute_lrr.py read it (R/models.R
+# The pool as python/lrr.py and python/permute_lrr.py read it (R/models.R
 # passes it to them as a temporary file). Phenotypes are prefixed with "y_".
-# `sibtype` sets the permutation blocks in tools/permute_lrr.py: MZ or DZ for a
+# `sibtype` sets the permutation blocks in python/permute_lrr.py: MZ or DZ for a
 # twin (genotyped zygosity where available, otherwise self-reported), S for
 # any other participant, including a twin whose co-twin is not in the pool.
 # Holds restricted data.
@@ -394,7 +394,7 @@ make_model_pool_table <- function(model_pool, key_measures, hcpya_restricted) {
 }
 
 # Design matrix for regressing covariates from the phenotypes, as in
-# tools/lrr.py: an intercept, then age, sex (1 for M), and mean framewise
+# python/lrr.py: an intercept, then age, sex (1 for M), and mean framewise
 # displacement, in that order, for those named in `covariates` (as the models'
 # outputs record them, e.g. "age+sex" or "age+sex+fd").
 covariate_matrix <- function(model_pool, covariates = "age+sex") {
@@ -564,7 +564,7 @@ correct_range_restriction <- function(r, u) {
   r * u / sqrt(1 + r^2 * (u^2 - 1))
 }
 
-# Accuracy of each motion group's models (tools/lrr.py) for one training-set
+# Accuracy of each motion group's models (python/lrr.py) for one training-set
 # size and scan length, from their test-set predictions. Each participant is
 # predicted once per split, so predictions are pooled over the 10 test folds of
 # a split and then correlated with the (age- and sex-residualized) phenotypes.
@@ -917,7 +917,7 @@ reweight_spread <- function(
 }
 
 # Accuracy of the motion groups' models in permutations of mean framewise
-# displacement (tools/permute_lrr.py): one row per permutation and phenotype,
+# displacement (python/permute_lrr.py): one row per permutation and phenotype,
 # with permutation 0 the observed grouping. `runs` are the rows of every
 # branch of run_permutations(), which must share their settings (scheme,
 # seed, splits, training-set size, scan length, and adjustments).
@@ -1108,7 +1108,7 @@ summarise_permutations <- function(permutations, alpha = 0.05) {
 
 # Accuracy of each motion group's models against excluding the same number of
 # participants at random. In each permutation of mean framewise displacement
-# (tools/permute_lrr.py), the participants with the lowest (or the highest)
+# (python/permute_lrr.py), the participants with the lowest (or the highest)
 # permuted FD are a random subset of the pool, of the motion groups' size,
 # drawn so that families stay together. So for each group, the permutations
 # give the accuracy expected had the participants it excludes been excluded at
@@ -1302,7 +1302,7 @@ compare_with_random <- function(
 }
 
 # The comparisons of the motion groups under each adjustment of the models for
-# motion (tools/lrr.py): "none"; "fd", mean FD regressed from the phenotypes;
+# motion (python/lrr.py): "none"; "fd", mean FD regressed from the phenotypes;
 # and "fdconn", FD's slope removed from the connectivity features. Takes lists
 # of compare_motion_groups() and compare_with_random() results named by
 # adjustment. `table` has one row per adjustment and comparison:

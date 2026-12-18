@@ -98,7 +98,6 @@ write_parquet_atomic <- function(d, out) {
   out
 }
 
-events_batch <- function(batch, dataset, reader) {
-  out <- work_file(dataset, "events", batch_name(batch))
-  write_parquet_atomic(EVENT_READERS[[reader]](batch), out)
+events_batch <- function(batch, reader) {
+  write_parquet_atomic(EVENT_READERS[[reader]](batch), stored_path())
 }

@@ -1,3 +1,6 @@
+# src is the ingest's motion file of HCPYA, HCPA or HCPD (the targets
+# motion_hcpya, motion_hcpa and motion_hcpd), which is told by the dataset's
+# name in its path.
 get_hcp <- function(src, exclusion = NULL, scans = NULL, known_issues = NULL) {
   d <- arrow::open_dataset(src) |>
     dplyr::filter(t > 0) |>
@@ -25,7 +28,7 @@ get_hcp <- function(src, exclusion = NULL, scans = NULL, known_issues = NULL) {
 
   if (stringr::str_detect(src, "hcpya")) {
     # Each run's session and its order among the participant's runs of the
-    # task (scan), from the session summaries (jhpce/R/manifests.R), less the
+    # task (scan), from the session summaries (R/ingest_manifests.R), less the
     # participants and runs that HCP lists as unusable (known_issues).
     out <- arrow::read_parquet(scans) |>
       dplyr::right_join(
@@ -36,7 +39,7 @@ get_hcp <- function(src, exclusion = NULL, scans = NULL, known_issues = NULL) {
       dplyr::mutate(ses = "1")
   } else if (stringr::str_detect(src, "hcpa")) {
     # Each run's order among the participant's runs of the task (scan), from
-    # the session reports (jhpce/R/participants.R).
+    # the session reports (R/ingest_participants.R).
     out <- arrow::read_parquet(scans) |>
       dplyr::right_join(
         dplyr::select(d, -ses),
@@ -62,7 +65,7 @@ get_hcp <- function(src, exclusion = NULL, scans = NULL, known_issues = NULL) {
   out |> truncate_to_modal_lengths()
 }
 
-# The HCPYA EV files, as read by the jhpce project (data/derived/hcpya_evs:
+# The HCPYA EV files, as read by the ingest (the target events_hcpya:
 # one row per line of each EV file). path is each file's path below the
 # participant's folder, and event its line number, as when this function read
 # the files themselves.
@@ -106,10 +109,10 @@ get_hcp_design0 <- function(src) {
 }
 
 # Typical event times of each HCPA or HCPD task run (task, dir). From the EV
-# files (data/derived/hcp{a,d}_evs) of the runs with the most common number
-# of events, the events of each run are numbered in order of onset; each
-# trial's onset and offset are the medians across runs, and its label the
-# most common one. This reproduces data/events_consolidated/
+# files (the targets events_hcpa, events_hcpd) of the runs with the most
+# common number of events, the events of each run are numbered in order of
+# onset; each trial's onset and offset are the medians across runs, and its
+# label the most common one. This reproduces data/events_consolidated/
 # hcp_{aging,dev}_event_times.csv, whose script is lost: exactly for HCPA and
 # HCPD's PA runs, and within 1 ms for HCPD's AP runs (CARIT, GUESSING).
 get_hcpad_event_times <- function(src) {

@@ -75,7 +75,7 @@ logging.basicConfig(
 )
 
 RUNS =("rfMRI_REST1_LR", "rfMRI_REST1_RL", "rfMRI_REST2_LR", "rfMRI_REST2_RL")
-LENGTHS = tuple(range(120, 3481, 120))  # seconds; tools/lrr.py uses the same
+LENGTHS = tuple(range(120, 3481, 120))  # seconds; python/lrr.py uses the same
 TR = 0.72
 CORTEX = ("CIFTI_STRUCTURE_CORTEX_LEFT", "CIFTI_STRUCTURE_CORTEX_RIGHT")
 # The order of the .label files in Ooi et al.'s CBIG_ME_HCP_labels.txt.

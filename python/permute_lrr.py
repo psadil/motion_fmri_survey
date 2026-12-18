@@ -7,7 +7,7 @@ Each permutation shuffles mean framewise displacement (FD) across the
 participants of the model pool (target `model_pool_table` in _targets.R). It
 then re-forms the two overlapping groups of 700 by the rule in
 flag_motion_groups() in R/cost.R (rank by FD, ties broken by participant ID). Finally it refits both groups' models with
-fit_split() from tools/lrr.py, unchanged, at one training-set size and scan
+fit_split() from python/lrr.py, unchanged, at one training-set size and scan
 length (600 participants and 58 min by default). Permutation 0 is the
 observed grouping.
 
@@ -58,13 +58,13 @@ splits as the other permutations. It therefore differs slightly from the
 manuscript's 50-split estimate.
 
 Motion adjustments (`covariates`, `feature_covariates`). These are the
-options of fit_split() in tools/lrr.py: FD regressed from the phenotypes, or
+options of fit_split() in python/lrr.py: FD regressed from the phenotypes, or
 FD's slope removed from the connectivity features. The models always see each
 participant's own FD, so only the grouping moves, and the null distribution
 is that of the adjusted models. u is computed with the same covariates as the
 models. Each output records the settings, including the grid of fractions and
 where the adjustments are estimated (columns fracs and adjust_within; see
-tools/lrr.py), which read_permutations() in R/cost.R checks.
+python/lrr.py), which read_permutations() in R/cost.R checks.
 
 Computation. The targets pipeline computes the Gram matrix of the pool's
 connectivity at the chosen length once (target `gram_main` in _targets.R) and
@@ -87,7 +87,7 @@ import lrr
 SCHEMES = ["twin", "family", "free"]
 SIBTYPES = {"MZ", "DZ", "S"}
 VERSIONS = ["fold", "pool", "shared", "exclusive"]
-N_OUTER = 10  # outer and inner folds, as in the main analysis (tools/lrr.py)
+N_OUTER = 10  # outer and inner folds, as in the main analysis (python/lrr.py)
 N_INNER = 10
 
 
