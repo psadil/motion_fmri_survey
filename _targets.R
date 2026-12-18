@@ -22,10 +22,6 @@ source("R/qc.R")
 source("R/figures.R")
 source("R/cost.R")
 
-# Targets run in the main R process unless they set deployment = "worker":
-# the ingest's batches, the MAC chain, the prediction models, ABCD's spectra,
-# and icc, which run on SLURM workers on JHPCE and on local workers elsewhere
-# (R/cluster.R).
 targets::tar_option_set(
   trust_timestamps = TRUE,
   format = "parquet",
@@ -33,27 +29,8 @@ targets::tar_option_set(
   deployment = "main"
 )
 
-# The ingest. Reads the motion and event files of HCPA, HCPD, HCPYA, SpaceTop
-# and ABCC where they are stored on JHPCE, into parquet files kept in the
-# targets store (stored_file, R/ingest_config.R), which the rest of the
-# pipeline reads (README.md, "The ingest").
-#
-# Each dataset's runs are processed in batches, one worker task per batch:
-#   manifest -> batches -> raw -> peaks -> notch (cutoffs, all batches)
-#                              -> notched -> motion_<ds>
-#                              -> spectrum_part -> spectrum_<ds>
-# ABCC's motion files come from XCP-D with framewise displacement and the
-# filtered parameters already computed, so ABCC skips the notch steps.
-#
-# The tables of participant information that the pipeline reads
-# (demographics, phenotypes, quality control) are tracked as files where they
-# are, SpaceTop's is downloaded from OpenNeuro, and the HCP Lifespan session
-# reports are reduced to the order of the runs (R/ingest_participants.R).
-
-# Datasets read into batches of runs. tr and fill_null follow the scripts
-# that made the legacy files (data/motion/gather.py, gather_spectrum.py,
-# gather_abcc_spectrum.py): fill_null "before" replaces missing values with 0
-# before the peaks, filter and spectra, "after" in their results.
+# The ingest. fill_null replaces nulls with 0 in the raw motion parameters
+# ("before") or in the filtered parameters and spectra ("after").
 read_values <- tibble::tibble(
   dataset = c("hcpa", "hcpd", "hcpya", "spacetop", "abcc"),
   reader = c("hcp", "hcp", "hcp", "fmriprep", "xcpd"),
@@ -70,8 +47,7 @@ read_values <- tibble::tibble(
   manifest = rlang::syms(paste0("manifest_", dataset))
 )
 
-# Datasets whose motion parameters are notch filtered here. The peak is
-# searched in the translation along the phase encoding direction.
+# peak_col: the translation along the phase-encoding direction.
 notch_values <- read_values |>
   dplyr::filter(dataset != "abcc") |>
   dplyr::mutate(
@@ -79,7 +55,6 @@ notch_values <- read_values |>
     raw = rlang::syms(paste0("raw_", dataset))
   )
 
-# Event files, read in batches of files.
 event_values <- tibble::tibble(
   dataset = c("hcpa", "hcpd", "hcpya", "abcc"),
   reader = c("hcp", "hcp", "hcp", "abcc"),
@@ -87,11 +62,6 @@ event_values <- tibble::tibble(
   manifest = rlang::syms(paste0("events_manifest_", dataset))
 )
 
-# The ingest's targets keep their own defaults: values saved with qs, tasks on
-# the ingest's workers unless a target sets deployment = "main", and
-# ingest_cue(), which leaves them as they are where the datasets are not
-# (R/ingest_config.R). Their files are stored_file targets. Python's files and
-# environment are survey_py_files and survey_py_env, below.
 ingest_targets <- tar_option_with(
   list(
     # File lists.
@@ -311,18 +281,13 @@ ingest_targets <- tar_option_with(
       )
     ),
 
-    # Tables (R/ingest_participants.R): participant information, tracked as
-    # files where they are (SpaceTop's downloaded), and the order of the HCP
-    # Lifespan runs. The ABCC phenotype tables that the pipeline reads, in
-    # ABCC's rawdata/phenotype.
+    # Tables.
     tar_target(
       abcc_phenotype,
       abcc_phenotype_files(ROOTS$abcc),
       format = "file",
       deployment = "main"
     ),
-    # NDA's demographics and vitals tables of HCPD and HCPA, and HCPYA's
-    # open-access and restricted tables (ConnectomeDB downloads).
     tar_target(
       hcpa_ndar_subject,
       TABLE_FILES[["hcpa_ndar_subject"]],
@@ -359,9 +324,7 @@ ingest_targets <- tar_option_with(
       format = "file",
       deployment = "main"
     ),
-    # SpaceTop's participants table, from OpenNeuro (ds005256, version
-    # 1.1.0). Needs internet access. If the download fails, the other targets
-    # that do not need the table carry on, and the next run tries again.
+    # Needs internet access.
     tar_target(
       spacetop_participants,
       download_file(SPACETOP_PARTICIPANTS_URL, stored_path()),
@@ -428,7 +391,6 @@ list(
     get_hcpya_exclusion_by_other(hcpya_unrestricted),
     deployment = "main"
   ),
-  # The participants and runs that HCP lists as unusable (known issues page).
   tar_target(hcpya_known_issues, get_hcpya_known_issues()),
   tar_target(
     hcpya,
@@ -440,9 +402,6 @@ list(
     ),
     deployment = "main"
   ),
-  # hcpa_scans and hcpd_scans: each HCPA and HCPD run's order among the
-  # participant's runs of the task, from the session reports
-  # (R/ingest_participants.R).
   tar_target(
     hcpa,
     get_hcp(motion_hcpa, hcpa_exclusion, scans = hcpa_scans),
@@ -461,8 +420,6 @@ list(
   ),
   tar_target(hcpa_exclusion, get_hcp_ls_exclusion_by_other(hcpa_exclusion_src)),
   tar_target(hcpd, get_hcp(motion_hcpd, hcpd_exclusion, scans = hcpd_scans)),
-  # The ABCC runs that the ingest read, as their XCP-D motion files
-  # (src) relative to the ABCC folder.
   tar_target(abcd_source, read_abcc_sources(runs_abcc), format = "qs"),
   tar_target(
     abcd_exclusion,
@@ -561,8 +518,6 @@ list(
     hcpya_spectrum,
     get_hcpya_spectrum(src = spectrum_hcpya, hcpya = hcpya, by_run = by_run)
   ),
-  # About 50 GB at its peak (132 million rows of ABCC spectra), so it and the
-  # figures that read it run on the large worker (R/cluster.R).
   tar_target(
     abcd_spectrum,
     get_abcd_spectrum(src = spectrum_abcc, by_run = by_run),
@@ -588,7 +543,6 @@ list(
     get_ukb_spectrum(src = ukb_spectrum_src, ukb = ukb, by_run = by_run)
   ),
   tar_target(mriqc_src, "data/bold", format = "file"),
-  # MRIQC's scan count, and the share of its scans with a TR of at least 1.5 s.
   tar_target(mriqc_tr, summarise_mriqc_tr(mriqc_src)),
   tar_target(
     fig_age_chart,
@@ -740,13 +694,12 @@ list(
     format = "qs",
     packages = "patchwork"
   ),
+  # HCPYA prediction models.
   tar_target(key_measures, get_key_measures(), format = "qs"),
   tar_target(
     model_pool,
     get_model_pool(by_run, hcpya_unrestricted, hcpya_restricted, key_measures)
   ),
-  # The HCPYA prediction models (R/models.R, python/): connectivity, the
-  # fractional ridge fits, and the permutation test, on workers.
   tar_target(
     model_pool_table,
     make_model_pool_table(model_pool, key_measures, hcpya_restricted)
@@ -768,8 +721,6 @@ list(
     format = "file"
   ),
   tar_target(fc_subs, pool_subs(model_pool_table), format = "qs"),
-  # Each participant's connectivity at 2 to 58 min of data, written to data/fc
-  # from HCPYA's HCP1200 folder on JHPCE (only these targets read it).
   tar_target(
     fc,
     participant_fc(fc_subs, schaefer_dlabel, fc_py, models_py_env),
@@ -801,7 +752,6 @@ list(
     iteration = "list",
     format = "qs"
   ),
-  # Both groups' fits at every scan length, training-set size, and split
   tar_target(
     lrr,
     fit_lrr(
@@ -821,10 +771,8 @@ list(
     resources = worker_resources("models")
   ),
   tar_target(lrr_scores, bind_lrr(lrr, "scores")),
-  # Test-set predictions, kept at 58 min only
   tar_target(lrr_predictions, bind_lrr(lrr, "predictions")),
   tar_target(perm_tasks, seq_len(PERMUTATIONS$n_tasks) - 1L, format = "qs"),
-  # Permutation test of the motion groups' accuracy (python/permute_lrr.py)
   tar_target(
     permutation_runs,
     run_permutations(
@@ -900,7 +848,6 @@ list(
     summarise_permutations(permutations),
     format = "qs"
   ),
-  # Each group's accuracy against excluding as many participants at random
   tar_target(
     random_exclusion,
     compare_with_random(performance, permutations, model_pool, key_measures),
@@ -912,11 +859,7 @@ list(
     packages = "patchwork",
     format = "qs"
   ),
-  # Models adjusted for motion, at 600 training participants and 58 min only:
-  # mean FD regressed from the phenotypes ("fd") or FD's slope removed from the
-  # connectivity features ("fdconn"), in the fits (python/lrr.py) and the
-  # permutations (python/permute_lrr.py). Each target below gets the suffix _fd
-  # or _fdconn.
+  # Models adjusted for motion (suffixes _fd and _fdconn).
   tarchetypes::tar_map(
     values = tibble::tibble(
       adjustment = c("fd", "fdconn"),
@@ -1056,8 +999,8 @@ list(
     threshold,
     sub
   ),
-  # On workers. mac_prep's branches get their slices of qc_fd_ukb from the
-  # main process (retrieval "auto"), so that each does not read all of it.
+  # retrieval stays "auto", so that each branch gets only its slice of
+  # qc_fd_ukb from the main process.
   tar_target(
     mac_prep,
     get_mac_prep(
@@ -1098,8 +1041,6 @@ list(
       hcpd_source = motion_hcpd
     )
   ),
-  # HCPYA participants excluded for the QC_Issue codes and for the known
-  # issues, and the runs dropped for the known issues (Methods, Exclusions).
   tar_target(
     hcpya_exclusion_counts,
     count_hcpya_exclusions(
@@ -1109,10 +1050,6 @@ list(
       by_run
     )
   ),
-  # The notch filter's band as applied, for the filter table (tbl-filters):
-  # the ingest's for HCPA, HCPD, HCPYA and SpaceTop, UKB's from its
-  # legacy file (R/ukb.R), and ABCD's from the ABCD Community Collection
-  # (R/abcd.R).
   tar_target(survey_py_files, survey_python_files(), format = "file"),
   tar_target(pixi_lock, "pixi.lock", format = "file"),
   tar_target(
@@ -1172,9 +1109,6 @@ list(
     retrieval = "worker",
     resources = worker_resources("large")
   ),
-  # psych::ICC's ANOVA on thousands of ABCD participants: 15 min or more,
-  # which would hold up the main process, so it runs on the large worker
-  # alongside abcd_spectrum (which needs by_run too).
   tar_target(
     icc,
     get_icc(by_run),

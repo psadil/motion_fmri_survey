@@ -8,35 +8,9 @@
 #SBATCH --output=logs/main-%j.out
 #SBATCH --error=logs/main-%j.err
 
-# Runs the whole pipeline (_targets.R) on JHPCE, from the datasets to the
-# manuscript. From the repository root:
-#
-#   mkdir -p logs
-#   sbatch run.sbatch
-#
-# This job runs targets' main process, which builds most targets itself.
-# crew.cluster submits the workers for the ingest's batches, the MAC chain,
-# the prediction models, ABCD's spectra and icc as further SLURM jobs
-# (R/cluster.R). All run on Intel nodes: code can fail with "Illegal
-# instruction" on other nodes. The job can be stopped and resubmitted:
-# finished targets are skipped. See README.md, "Running on JHPCE".
-#
-# Memory: the main process peaks while it builds datasets, the six motion
-# tables in one (266 million rows). The first pilot on JHPCE (job 38445196,
-# 2026-12-18) built it with 128G and used 127.28 GB of that (seff) without
-# being stopped, so the job needs at most 128 GB; 166G is 1.3 times that. On
-# the Mac (2026-12-17), that step's peak memory footprint was 80 to 101 GB
-# over five builds (maximum resident set size 40 to 48 GB, as macOS
-# compresses memory; R's own heap 37 to 54 GB). Rendering the manuscript adds
-# a second R process of about 21 GB, below that peak, and the ingest's own
-# steps in this process needed less than the 16G that its separate job had.
-# A MaxRSS (sacct) equal to the request means the job ran at its limit; one
-# well below 128 GB means the request can come down to about 1.3 times it.
-#
-# SURVEY_TARGETS, a comma-separated list of targets, runs only those and what
-# they need, for instance:
-#
-#   SURVEY_TARGETS=models_check,gram_main,abcd_spectrum,ukb_events sbatch run.sbatch
+# The pipeline on JHPCE (README.md, "Running on JHPCE"). Code can fail with
+# "Illegal instruction" on non-Intel nodes. The main process peaks while it
+# builds datasets, which needed up to 128 GB; --mem is 1.3 times that.
 
 set -euo pipefail
 

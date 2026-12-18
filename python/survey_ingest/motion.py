@@ -1,18 +1,9 @@
 """Head motion: read the raw files, find each run's respiration peak, notch
 filter the motion parameters, and compute framewise displacement.
 
-Rebuilt from the scripts that made the legacy files in data/motion/derivatives/
-(data/motion/hcp.py and data/motion/gather.py). The readers parse the files the
-same way, and the numerical steps call the same pymrimisc.motion functions with
-the same parameters. gather.py's add_filtered() is split into three steps, so
-that the per-run work can run on batches of runs:
-
-1. run_peaks(): each run's respiration peak (per batch)
-2. notch_cutoffs(): the band to remove, from the peaks of all runs
-3. notch_runs(): the filtered parameters and framewise displacement (per batch)
-
-fill_null reproduces where the legacy scripts replaced nulls with 0: "before"
-filtering (HCPD, HCPYA), "after" it (SpaceTop), or "none" (HCPA).
+The filter's steps use the pymrimisc.motion functions and parameters of
+data/motion/gather.py, which processed UKB. Only notch_cutoffs() needs every
+run; the other steps work on batches.
 """
 
 from pathlib import Path
@@ -44,14 +35,13 @@ XCPD_COLUMNS = [
     "framewise_displacement",
     "framewise_displacement_filtered",
 ]
-# the peak search of gather.py's add_filtered()
 PEAK_LOWER = 0.1
 PEAK_UPPER = 0.6
 
 
 def _read_hcp(path: str) -> pl.DataFrame:
-    """One HCP run, as hcp.py read it, without the derivatives (gather.py
-    dropped them). Rotations go from degrees to radians."""
+    """One HCP run, without the derivatives. Rotations go from degrees to
+    radians."""
     src = Path(path)
     rmsd = pl.read_csv(
         src.with_name("Movement_RelativeRMS.txt"),
@@ -73,7 +63,7 @@ def _read_hcp(path: str) -> pl.DataFrame:
 
 
 def _read_fmriprep(path: str) -> pl.DataFrame:
-    """One fMRIPrep confounds file, as gather.py read SpaceTop's."""
+    """One fMRIPrep confounds file."""
     return (
         pl.read_csv(path, separator="\t", null_values="n/a")
         .select(pl.selectors.starts_with("rot", "trans", "rmsd"))
@@ -165,11 +155,8 @@ def run_peaks(
 
 
 def notch_cutoffs(peaks, out: str, peak_col: str, col_for_peak, tr: float) -> None:
-    """The notch filter's band for each level of col_for_peak (task, for every
-    dataset here): from the median of each participant's run peaks, the band
-    runs from the median (lower) to the 75th percentile (upper) across
-    participants. w0 and bw are the centre and width that notch_runs()
-    applies."""
+    """The notch filter's band for each level of col_for_peak. w0 and bw are
+    the centre and width that notch_runs() applies."""
     col_for_peak = as_list(col_for_peak)
     tmp = pl.concat([pl.read_parquet(p) for p in as_list(peaks)])
     band = (
@@ -187,7 +174,7 @@ def notch_cutoffs(peaks, out: str, peak_col: str, col_for_peak, tr: float) -> No
     )
     empty = band.filter(pl.col("upper") <= pl.col("lower"))
     if empty.height:
-        # The legacy script failed here too (division by zero in iirnotch's Q).
+        # iirnotch's Q would divide by zero.
         raise ValueError(
             f"The notch band has no width for {empty.select(col_for_peak).rows()}"
             f" (participants: {empty['n_sub'].to_list()})"

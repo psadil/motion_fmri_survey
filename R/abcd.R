@@ -10,23 +10,16 @@ get_abcd_entities <- function(abcd_source) {
     convert_abcd_ses()
 }
 
-# The bands that the ABCD Community Collection's XCP-D removed from the motion
-# parameters, one per session, in breaths per minute (Baseline's, 0.31-0.43
-# Hz, is that of Fair et al., 2020), for the filter table
-# (prep_tbl_freq_limits()). The files that the ingest reads do not
-# record them. They are the bands with which XCP-D's notch filter (scipy's
-# iirnotch, then filtfilt with constant padding over the run) turns each run's
-# raw parameters into its filtered ones, which holds for all but 11 of the
-# 206,071 runs (checked in December 2026).
+# The bands (breaths per minute) of the ABCD Community Collection's notch
+# filter, one per session, which its motion files do not record. Filtering a
+# run's raw parameters with them reproduces its filtered ones in all but 11 of
+# 206,071 runs.
 ABCC_BANDS <- tibble::tibble(
   ses = c("Baseline", "Year2", "Year4", "Year6"),
   lower_bpm = c(18.582, 15, 14.4, 14.4),
   upper_bpm = c(25.726, 25, 24, 24)
 )
 
-# The XCP-D motion files that the ingest read (relative to the ABCC
-# folder), from its table of runs (the target runs_abcc). They stand
-# in for the list of files on disk: each run's entities are parsed from them.
 read_abcc_sources <- function(runs) {
   arrow::read_parquet(runs, col_select = c("src", "status")) |>
     dplyr::filter(status == "ok") |>
@@ -34,10 +27,6 @@ read_abcc_sources <- function(runs) {
     sort()
 }
 
-# abcd_motion is those files, as the ingest combined them
-# (the target motion_abcc): one row per frame, t counting from 0 within
-# each file (src). Its entity columns are replaced by those parsed from src,
-# as when this function read the files itself.
 get_abcd <- function(abcd_motion, abcd_source, abcd_exclusion, abcd_phenotypes) {
   entities <- get_abcd_entities(abcd_source)
 
@@ -108,23 +97,7 @@ get_abcd_events <- function(abcd_design) {
 
   nback <- dplyr::bind_rows(cue_design, nback_design)
 
-  # SST timing varies by performance
-
-  # sst <- events |>
-  #   dplyr::filter(task == "sst") |>
-  #   dplyr::filter(stringr::str_detect(trial_type, "go")) |>
-  #   dplyr::arrange(onset) |>
-  #   dplyr::collect() |>
-  #   dplyr::mutate(
-  #     event = 1:dplyr::n(),
-  #     .by = c(run, task, sub, ses)
-  #   ) |>
-  #   dplyr::summarise(
-  #     onset = mean(onset),
-  #     duration = mean(duration),
-  #     .by = c(event, task)
-  #   ) |>
-  #   dplyr::mutate(type = "go/nogo")
+  # SST is left out: its timing varies by performance.
 
   mid_antic <- events |>
     dplyr::filter(stringr::str_detect(trial_type, "antic")) |>
@@ -153,7 +126,6 @@ get_abcd_events <- function(abcd_design) {
 
   mid <- dplyr::bind_rows(mid_antic, mid_fb)
 
-  # dplyr::bind_rows(nback, sst, mid)
   dplyr::bind_rows(nback, mid)
 }
 

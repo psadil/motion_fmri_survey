@@ -1,18 +1,7 @@
-# File lists ("manifests"), built without crawling the file system. On JHPCE's
-# DCS storage each metadata operation takes about 30 ms, so listing a
-# dataset's run folders takes minutes to hours. Instead the lists come from
-# files that ship with the data: NDA's package list (HCPA, HCPD), the session
-# summaries (HCPYA) and the datalad index (SpaceTop). ABCC ships no list, so
-# it is listed once, in parallel worker tasks.
-#
-# A manifest has one row per file to read: the entities that identify it in
-# the outputs, and path. Manifests are ordinary targets: targets never checks
-# them against the disk again. After a release changes, rebuild them with
-# tar_invalidate() (README.md, "The ingest"). A file that a manifest lists but
-# the disk lacks is skipped and marked "missing" in the dataset's runs table.
+# File lists ("manifests"): one row per file to read, with the entities that
+# identify it and its path (README.md, "File lists").
 
-# Task names as the legacy scripts matched them in the run folder names; the
-# first match is the task.
+# The first match in a run folder's name is the task.
 HCP_TASKS <- list(
   hcpa = "REST1|REST2|CARIT|FACENAME|VISMOTOR",
   hcpd = "REST1a|REST1b|REST1|REST2a|REST2b|REST2|CARIT|EMOTION|GUESSING",
@@ -21,12 +10,10 @@ HCP_TASKS <- list(
 
 # HCP Lifespan (HCPA, HCPD) -------------------------------------------------
 
-# NDA's list of the files in the download, shipped with it.
 nda_package_list <- function(root) {
   file.path(root, "sourcedata", "package_file_metadata.txt.gz")
 }
 
-# The minimally processed results, as paths relative to root/sourcedata.
 read_nda_results <- function(package_list) {
   aliases <- readr::read_csv(
     package_list,
@@ -40,9 +27,6 @@ read_nda_results <- function(package_list) {
   )]
 }
 
-# One row per run: Results/<run>/Movement_Regressors.txt. As in the legacy
-# scripts, a run folder matches *MRI_*_* and not _7T_; sub is the participant
-# number without leading zeros, and ped the first AP or PA in the folder name.
 hcp_lifespan_motion <- function(aliases, root, tasks) {
   m <- stringr::str_match(
     aliases,
@@ -63,10 +47,6 @@ hcp_lifespan_motion <- function(aliases, root, tasks) {
     dplyr::arrange(path)
 }
 
-# One row per EV file of each task run (Results/tfMRI_<TASK>_<DIR>/EVs/*.txt).
-# The entities follow data/events/hcp.py, which made the legacy event files:
-# sub is the full participant ID, task upper case, and trial_type the file
-# name. Sync.txt is left out, as get_hcp_design0() did.
 hcp_lifespan_evs <- function(aliases, root) {
   m <- stringr::str_match(
     aliases,
@@ -89,7 +69,6 @@ hcp_lifespan_evs <- function(aliases, root) {
 
 # HCPYA ----------------------------------------------------------------------
 
-# The scans of each participant's sessions, one CSV per participant.
 read_hcpya_sessions <- function(root) {
   dir <- file.path(root, "sourcedata", "sessionSummaryCSV_1200Release")
   files <- file.path(dir, list.files(dir, pattern = "^\\d{6}\\.csv$"))
@@ -118,10 +97,6 @@ read_hcpya_sessions <- function(root) {
     )
 }
 
-# Each 3T fMRI run's session and its order among the participant's runs of
-# the task (scan), from the session summary CSVs in dir. Moved from get_hcp()
-# in R/hcp.R, which reads the result (the target hcpya_scans), so that only
-# the ingest reads the CSVs.
 hcpya_scan_order <- function(dir) {
   files <- file.path(dir, list.files(dir, pattern = "^\\d{6}\\.csv$"))
   if (length(files) == 0) {
@@ -172,8 +147,8 @@ hcpya_scan_order <- function(dir) {
     dplyr::select(sub, task, run, ped, ses = `Session Day`, scan)
 }
 
-# Two runs that are on disk but missing from the session summaries; the
-# legacy script (data/motion/hcp.py) assigned their sessions by hand. See
+# Runs on disk that the session summaries do not list, with their sessions
+# assigned by hand. See
 # https://wiki.humanconnectome.org/docs/HCP%20Data%20Release%20Updates%20Known%20Issues%20and%20Planned%20fixes.html
 HCPYA_UNLISTED_RUNS <- tibble::tribble(
   ~sub, ~ses, ~folder,
@@ -181,8 +156,6 @@ HCPYA_UNLISTED_RUNS <- tibble::tribble(
   "196952", "1", "tfMRI_WM_LR"
 )
 
-# One row per 3T fMRI run, with its session day as ses (data/motion/hcp.py
-# looked up the session of each run folder in the same files).
 hcpya_runs <- function(sessions) {
   sessions |>
     dplyr::filter(
@@ -258,8 +231,6 @@ HCPYA_EVS <- list(
   )
 )
 
-# Entities as in the legacy event file (data/events/hcp.py): sub the 6
-# digits, task upper case.
 hcpya_evs <- function(runs, root) {
   evs <- tibble::enframe(HCPYA_EVS, name = "task", value = "trial_type") |>
     tidyr::unnest(trial_type)
@@ -302,14 +273,11 @@ git_lines <- function(root, args) {
   out
 }
 
-# The datalad dataset's commit. Checked on every run (it is one git call), so
-# that a change to the dataset rebuilds its file list.
 git_head <- function(root) {
   git_lines(root, c("rev-parse", "HEAD"))
 }
 
-# Files in the datalad index that match pattern. head is passed only so that
-# the list is rebuilt when the dataset's commit changes.
+# head is passed only so that the list is rebuilt when the commit changes.
 git_ls_files <- function(root, pattern, head) {
   force(head)
   git_lines(root, c("ls-files", "--", shQuote(pattern)))
@@ -317,7 +285,7 @@ git_ls_files <- function(root, pattern, head) {
 
 SPACETOP_CONFOUNDS <- "sub-*/ses-*/func/*_desc-confounds_timeseries.tsv"
 
-# sub, ses, task and run as in the legacy file: strings, leading zeros kept.
+# Entities stay strings, with their leading zeros.
 spacetop_motion <- function(files, root) {
   tibble::tibble(
     sub = stringr::str_match(files, "^sub-([^/]+)/")[, 2],
@@ -333,7 +301,6 @@ spacetop_motion <- function(files, root) {
 
 ABCC_XCPD <- "abcc-xcp_d_v0.13.0"
 
-# Reading one folder is a single operation.
 abcc_subjects <- function(root) {
   subjects <- list.files(file.path(root, ABCC_XCPD), pattern = "^sub-")
   if (length(subjects) == 0) {
@@ -346,8 +313,7 @@ chunk <- function(x, n) {
   unname(split(x, cut(seq_along(x), min(n, length(x)), labels = FALSE)))
 }
 
-# The per-run motion files (the per-task files that concatenate runs have no
-# run entity and are left out, as the manuscript's glob did).
+# Per-run files only: the per-task files concatenate the runs.
 list_abcc_runs <- function(root, subjects) {
   Sys.glob(file.path(
     root,
@@ -366,9 +332,6 @@ ABCC_SES <- c(
   "06A" = "Year6"
 )
 
-# Entities as in the legacy abcc_spectrum.parquet (sessions named, run an
-# integer); src is the file relative to root, which read_abcc_sources()
-# (R/abcd.R) parses as it did the local paths.
 abcc_motion <- function(files, root) {
   src <- substring(files, nchar(root) + 2L)
   ses <- stringr::str_match(src, "/ses-([^/]+)/")[, 2]
@@ -383,7 +346,6 @@ abcc_motion <- function(files, root) {
     dplyr::arrange(path)
 }
 
-# Each task run's events.tsv in rawdata (rest has none).
 abcc_events <- function(manifest, root) {
   manifest |>
     dplyr::filter(task != "rest") |>
@@ -397,7 +359,6 @@ abcc_events <- function(manifest, root) {
 
 # Batches ---------------------------------------------------------------------
 
-# Split a manifest into batches of size runs, one dynamic branch each.
 assign_batches <- function(manifest, size) {
   manifest |>
     dplyr::mutate(batch = (dplyr::row_number() - 1L) %/% size) |>

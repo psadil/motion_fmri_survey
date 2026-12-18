@@ -3,10 +3,9 @@ project:
   render:
     - "index.qmd"
 
-# Author and affiliation metadata lives only in _authors.yml, which is also
-# what R/make_author_tsv.R reads to build the bioRxiv submission sheet.
-# Do not add an `author:` block to index.qmd -- document metadata overrides
-# metadata-files, so it would silently win.
+# Authors and affiliations are only in _authors.yml (also read by
+# tools/make_author_tsv.R). An `author:` block in index.qmd would silently
+# override it.
 metadata-files:
   - _authors.yml
 

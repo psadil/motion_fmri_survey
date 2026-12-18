@@ -1,14 +1,10 @@
 #!/usr/bin/env Rscript
 # Generate the bioRxiv author submission sheet from _authors.yml.
 #
-#   Rscript R/make_author_tsv.R
+#   Rscript tools/make_author_tsv.R
 #
-# _authors.yml is the single source of truth: it is also what the manuscript
-# itself reads (via `metadata-files` in _quarto.yml), so the submission sheet
-# and the rendered PDF can never drift apart.
-#
-# Column names and their order are taken from author_template.tsv, so if
-# bioRxiv changes the template, drop in the new one and re-run.
+# Column names and their order come from author_template.tsv, so a new bioRxiv
+# template can be dropped in.
 
 SRC <- "_authors.yml"
 TEMPLATE <- "tools/author_template.tsv"
@@ -27,20 +23,15 @@ aff_lookup <- vapply(
 )
 names(aff_lookup) <- vapply(meta$affiliations, function(a) a$id, character(1))
 
-# Split "Ann S. Choe" into first / middle / last.
-#
-# Family name is the final whitespace-separated token; everything before it is
-# the given name. Within the given name, trailing initials ("S.", "V.") are
-# treated as middle names, so compound given names such as "Mary Beth" stay
-# intact in the first-name column. Any author can override the guess by setting
-# first-name / middle-name / last-name in _authors.yml.
+# The family name is the last token, and trailing initials of the given name
+# are middle names, so compound given names such as "Mary Beth" stay intact.
+# first-name / middle-name / last-name in _authors.yml override the guess.
 split_name <- function(author) {
   parts <- strsplit(trimws(author$name), "\\s+")[[1]]
   last <- parts[length(parts)]
   given <- parts[-length(parts)]
 
   is_initial <- grepl("^[[:upper:]]\\.$", given)
-  # Only trailing initials count as middle names.
   n_mid <- 0L
   while (n_mid < length(given) && is_initial[length(given) - n_mid]) {
     n_mid <- n_mid + 1L
@@ -78,7 +69,6 @@ rows <- lapply(meta$author, function(a) {
 })
 out <- do.call(rbind, rows)
 
-# Use the template's own header, so column labels always match what bioRxiv wants.
 header <- strsplit(readLines(TEMPLATE, n = 1, warn = FALSE), "\t")[[1]]
 stopifnot(length(header) == ncol(out))
 names(out) <- header

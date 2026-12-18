@@ -12,14 +12,9 @@ get_ukb <- function(src, exclusion) {
 UKB_TR <- 0.735
 
 # The band that data/motion/gather.py removed from UKB's motion parameters,
-# for the filter table (tbl-filters). gather.py did not save it, so it is
-# recomputed from the legacy file's raw parameters with the ingest's
-# Python code (R/ingest_python.R), whose peaks and band follow gather.py's: each run's peak between
-# 0.1 and 0.6 Hz, and for each task a band from the median to the 75th
-# percentile of participants' median peaks. To check that this is the band
-# that was applied, the runs of the first n_check participants are filtered
-# with it, which must reproduce the legacy file's filtered parameters.
-# Participants are read in batches to bound memory.
+# which it did not save. It is recomputed from src's raw parameters, in batches
+# of participants to bound memory, and checked: filtering the first n_check
+# participants' runs with it must reproduce src's filtered parameters.
 get_ukb_notch <- function(src, py_env, n_batches = 20L, n_check = 50L) {
   force(py_env)
   ingest <- survey_ingest()
@@ -109,30 +104,6 @@ get_ukb_exclusion <- function(bulk) {
 
 
 get_ukb_design <- function() {
-  # readr::read_tsv(
-  #   "data/ukb/design.mat",
-  #   skip = 5,
-  #   col_names = FALSE,
-  #   col_select = c("X1", "X2", "X3", "X4"),
-  #   col_types = "dddd") |>
-  #   dplyr::mutate(
-  #     dplyr::across(
-  #       tidyselect::everything(),
-  #       \(x) scale(x) * .1),
-  #     t = 1:dplyr::n()
-  #     )
-
-  # https://git.fmrib.ox.ac.uk/falmagro/UK_biobank_pipeline_v_1/-/tree/master/bb_data
-  # tibble::tibble(
-  #   faces = c(21, 50, 121, 150, 221) / .735,
-  #   shapes = c(0, 71, 100, 171, 200) / .735,
-  #   duration = 21 / .735
-  # ) |>
-  #   tidyr::pivot_longer(
-  #     c(faces, shapes),
-  #     values_to = "onset",
-  #     names_to = "Block")
-  #
   readr::read_tsv(
     "https://git.fmrib.ox.ac.uk/falmagro/UK_biobank_pipeline_v_1/-/raw/master/bb_data/task-hariri_events.tsv?inline=false",
     show_col_types = FALSE

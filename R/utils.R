@@ -244,10 +244,6 @@ bind_datasets <- function(datasets) {
     dplyr::group_by(dataset)
 }
 
-# Rows of the cohort-level figures (make_fig_by_run, make_fig_lost_by_cohort):
-# datasets in the order of the demographics table, then session (for HCPD, age
-# cohort). Single-session datasets get a blank row label. Needs dataset, ses,
-# age, and task columns.
 add_cohort <- function(.data) {
   ds_levels <- c(
     hcpya = "HCPYA",
@@ -270,9 +266,6 @@ add_cohort <- function(.data) {
     )
 }
 
-# Proportion of runs each regime would exclude, pooled over the runs of each
-# scan type (rest or task) within the cohorts of add_cohort(). Strict flags come
-# from lost_strict2; lenient matches get_lost_lenient (mean FD > mfd_thresh).
 summarise_lost_by_cohort <- function(
   by_run,
   lost_strict2,
@@ -297,11 +290,6 @@ summarise_lost_by_cohort <- function(
     )
 }
 
-# Strict-regime exclusion (raw FD) per participant and cohort: k of n runs
-# excluded, with demographics. Cohorts are those of add_cohort(), except that
-# HCPD's age cohorts are pooled (the 5-7 cohort is too small to split by
-# demographics) and so are SpaceTop's sessions (its demographics are recorded
-# once, for session 1, and do not change across sessions).
 summarise_lost_by_person <- function(lost_strict2, demographics) {
   lost_strict2 |>
     dplyr::filter(!filtered) |>
@@ -326,16 +314,6 @@ summarise_lost_by_person <- function(lost_strict2, demographics) {
     dplyr::mutate(p = k / n, sex = factor(sex, levels = c("F", "M")))
 }
 
-# Three views of how strict exclusion depends on age, BMI, and sex within each
-# cohort of summarise_lost_by_person(), in long form (analysis, Dataset, group,
-# variable, level, est, lo, hi):
-# - rate: mean share of runs excluded within cohort quartiles of age and BMI
-#   and within each sex (participants as units, normal 95% interval)
-# - or: odds ratios from one quasibinomial model with age, BMI, and sex
-#   together (age and BMI per SD within the cohort; male vs. female)
-# - shift: change in the run-weighted mean age and BMI and the percentage of
-#   female participants when excluded runs are dropped, with a 95% interval
-#   from resampling participants
 summarise_lost_demographics <- function(lost_by_person, n_boot = 500) {
   interval <- function(.d) {
     dplyr::mutate(.d, lo = pmax(est - 1.96 * se, 0), hi = pmin(est + 1.96 * se, 1))
@@ -596,11 +574,8 @@ truncate_to_modal_lengths <- function(d) {
 }
 
 
-# One combined demographics table across all datasets/sessions.
-# Returns a tinytable, which renders natively to LaTeX/HTML/Typst/Word so the
-# manuscript is not tied to any one output format. `format_tt(escape = TRUE)`
-# is essential: the "%" in the Female column is a LaTeX comment character and
-# will silently swallow row terminators if left unescaped.
+# format_tt(escape = TRUE) is essential: unescaped, the "%" in the Female
+# column starts a LaTeX comment and swallows row terminators.
 make_demographics_table <- function(by_run, demographics) {
   fmt_mi <- function(x, digits = 0) {
     x <- x[!is.na(x)]
@@ -615,8 +590,6 @@ make_demographics_table <- function(by_run, demographics) {
     )
     glue::glue("{q[1]} ({q[2]}, {q[3]})")
   }
-  # Participant-level motion: average of run-wise mean FD within each session,
-  # before and after notch filtering (filtered = TRUE).
   fd <- by_run |>
     dplyr::summarise(
       fd = mean(loc[!filtered]),
@@ -673,10 +646,8 @@ make_demographics_table <- function(by_run, demographics) {
     tinytable::theme_latex(resize_direction = "down")
 }
 
-# High- vs low-mover demographics, one narrow tinytable. High/low are columns
-# under per-dataset spanners so the two groups sit side by side; the group N is
-# moved to its own row so the column headers can stay short ("Low"/"High") and
-# the table fits the page width. See make_demographics_table for the escape note.
+# The group N has its own row, so that the column headers stay short and the
+# table fits the page.
 make_highlow_table <- function(group_highlow, demographics) {
   fmt_mi <- function(x, digits = 1) {
     x <- x[!is.na(x)]
@@ -763,22 +734,10 @@ get_orig_counts <- function(
     dplyr::count(dataset)
 }
 
-# Each raster row is a participant, ordered by average framewise displacement.
-# One row per participant encodes far more vertical resolution than can ever be
-# drawn, and the resulting embedded images dominated the size of the rendered
-# PDF (one ABCD panel set alone was 72 MB). Averaging participants into
-# `n_bins` rows along the same ordering discards only resolution that was
-# never displayable.
-#
-# Choosing n_bins: the tightest panels are HCPYA (8 task rows in 7 in) and ABCD
-# (4 task rows in a 3.5 in half of a stacked pair), both roughly 0.6 in tall.
-# That resolves ~180 rows at 300 dpi and ~360 at 600 dpi, so 256 is fully
-# resolved even at 600 dpi while still being oversampled for a 300 dpi print.
-# Raising it buys detail no printer or screen will show; lowering it below ~180
-# would start to be visible in a 300 dpi figure.
-#
-# Datasets with fewer than `n_bins` participants are left untouched (SpaceTop,
-# at 117 participants, is the only one).
+# Participants (rows, ordered by mean framewise displacement) are averaged into
+# n_bins rows, because one row per participant made the embedded images
+# dominate the PDF's size. The tightest panels, about 0.6 in tall, still show
+# all 256 at 600 dpi.
 plot_spectrum <- function(spectrums, n_bins = 256) {
   d <- spectrums |> dplyr::select(-ses, -scan, -dataset, -sub)
 
@@ -816,12 +775,8 @@ plot_spectrum <- function(spectrums, n_bins = 256) {
     )
 }
 
-# Single-measure, two-way consistency ICC, ICC(C,1) (McGraw & Wong, 1996),
-# which is psych's "ICC3" (Shrout & Fleiss ICC(3,1)). It removes systematic
-# differences between runs or sessions (e.g., motion rising across runs, or
-# falling as ABCD participants age). Only participants with every run or
-# session are included, so the two-way ANOVA (lmer = FALSE) gives exact F
-# tests and confidence intervals.
+# Participants have every run or session, so the two-way ANOVA (lmer = FALSE)
+# gives exact F tests and confidence intervals.
 get_icc <- function(by_run) {
   ukb_abcd <- by_run |>
     dplyr::select(-sem) |>
@@ -874,8 +829,7 @@ get_icc <- function(by_run) {
 
 
 # Stops the render when a statement typed into index.qmd no longer matches the
-# data. `ok` holds the checks, `claim` quotes the statement and says where it
-# appears, and `value` gives the current value(s) for the message.
+# data.
 check_claim <- function(ok, claim, value) {
   if (length(ok) == 0 || !isTRUE(all(ok))) {
     if (is.numeric(value)) {
@@ -1014,9 +968,6 @@ get_rest_fit <- function(by_run, demographics) {
   )
 }
 
-# For each ABCD participant and session, the resting-state mean framewise
-# displacement from the ABCC motion files analysed here (abcc) and from the
-# ABCD release's mr_y_qc__mot table (abcd), with their difference and average.
 get_abcc_vs_abcd <- function(abcd, mr_y_qc__mot) {
   abcc <- abcd |>
     dplyr::filter(task == "rest") |>
@@ -1054,10 +1005,6 @@ plot_abcc_abcd <- function(abcc_vs_abcd) {
     ggplot2::xlab("Motion Average: (ABCD + ABCC)/2 (mm)")
 }
 
-# Among the sessions with both measures (get_abcc_vs_abcd), the number in which
-# ABCD's motion exceeds ABCC's by more than `gap` mm and the mean difference
-# (ABCD - ABCC), by session and over all sessions ("All"), next to the number
-# of ABCD runs analysed (all tasks).
 summarise_abcc_vs_abcd <- function(abcc_vs_abcd, by_run, gap = 0.5) {
   runs <- by_run |>
     dplyr::filter(dataset == "abcd", !filtered) |>

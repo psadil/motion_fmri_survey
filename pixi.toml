@@ -7,11 +7,6 @@ version = "0.1.0"
 # Builds the R packages conda-forge lacks from the recipes in recipes/.
 preview = ["pixi-build"]
 
-# Default environment: R for the targets pipeline and the manuscript, and the
-# Python that R calls through reticulate (the notch filter, the multitaper
-# spectra and the HCPYA prediction models in python/ stay in Python). Replaces
-# renv.
-# Run with: pixi run Rscript -e 'targets::tar_make()'
 [feature.pipeline.dependencies]
 # Not 4.6: conda-forge has no R 4.6 builds of report, datawizard or insight
 # yet. When moving up, also change the r-base pin in each recipes/*/recipe.yaml.
@@ -87,8 +82,8 @@ nitime = "==0.12.1"
 # 5.5.0 cannot load CIFTI files with zero spatial pixdims, which wb_command
 # writes (HCP), because Cifti2Image now validates zooms (nipy/nibabel#1596).
 nibabel = ">=5.3,<5.5"
-# The HCP motion reader parses Movement_Regressors.txt with pandas, as the
-# scripts that made the legacy files did (python/survey_ingest).
+# The HCP motion reader (python/survey_ingest) parses Movement_Regressors.txt
+# with pandas.
 pandas = ">=2.3"
 # reticulate sees conda-meta/ in a pixi environment, takes it for conda's, and
 # re-activates it with a conda binary before starting Python; micromamba is that
@@ -109,20 +104,15 @@ pymrimisc = { git = "https://github.com/psadil/pymrimisc.git", rev = "233ad603a3
 fracridge = ">=3.0,<4"
 
 [feature.pipeline.tasks]
-# TeX for rendering the manuscript's PDF (xelatex, as the apaquarto format
-# sets). conda-forge has no TinyTeX, so it installs into the home folder
-# (~/.TinyTeX on Linux), where Quarto finds it; Quarto adds missing LaTeX
-# packages during a render. The Mac has it already.
+# conda-forge has no TinyTeX, so it installs into the home folder, where Quarto
+# finds it.
 install-tinytex = "quarto install tinytex --no-prompt"
 
 [feature.pipeline.activation.env]
 # Without these, reticulate may pick another Python or build its own with uv.
 RETICULATE_PYTHON = "$CONDA_PREFIX/bin/python"
 RETICULATE_CONDA = "$CONDA_PREFIX/bin/micromamba"
-# conda-forge's R falls back to the C locale when LANG is unset (as it can be in
-# SLURM jobs), unlike CRAN's macOS R. That changes the order of sort() and
-# factor(), mangles non-ASCII text, and changes targets' hashes of functions
-# that contain any.
+# conda-forge's R falls back to the C locale when LANG is unset (README.md).
 LC_ALL = "en_US.UTF-8"
 
 [environments]

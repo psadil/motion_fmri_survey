@@ -162,8 +162,6 @@ get_spacetop_spectrum <- function(src, spacetop, by_run) {
     dplyr::filter(n == 618)
 
   # shortvideo has two comparable groups of participants
-  # shortvideo <- freqs |>
-  #   dplyr::semi_join(freq_short, by = dplyr::join_by(task, freq))
   shortvideo <- duckplyr::read_parquet_duckdb(src, prudence = "lavish") |>
     dplyr::mutate(scan = as.integer(run)) |>
     dplyr::filter(scan == 1, task == "shortvideo") |>
@@ -223,11 +221,6 @@ get_ukb_spectrum <- function(src, ukb, by_run) {
     dplyr::inner_join(.avg_by_run(by_run), by = dplyr::join_by(sub, dataset))
 }
 
-# The notch filter's band as applied, for the filter table (tbl-filters),
-# averaged across conditions (tasks): the ingest's bands for HCPA, HCPD,
-# HCPYA and SpaceTop (the targets notch_<dataset>, one row per task),
-# UKB's (get_ukb_notch()) and, for the ABCD, whose motion parameters the ABCD
-# Community Collection filtered, its band for each session (ABCC_BANDS).
 prep_tbl_freq_limits <- function(
   hcpa_notch,
   hcpd_notch,

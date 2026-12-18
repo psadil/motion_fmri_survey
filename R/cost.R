@@ -34,7 +34,7 @@ cost <- function(
   cost_per_minute = 500 / 60,
   cost_per_participant = 500
 ) {
-  # gemoetric series assumes we keep losing proportion
+  # geometric series assumes we keep losing proportion
   (n / (1 - prop_lost)) * (cost_per_participant + cost_per_minute * t)
 }
 
@@ -169,10 +169,6 @@ model <- function(k0, k1, k2, nsub, length) {
   k0 * sqrt(1 / (1 + k1 / nsub + k2 / (nsub * length)))
 }
 
-# Accuracy of each motion group's models (python/lrr.py) by phenotype,
-# training-set size, and scan length (min): correlations averaged over the
-# test folds of each split and then over splits, on Fisher's z scale. `scores`
-# are the fits' scores (bind_lrr()).
 get_performance <- function(scores) {
   scores |>
     dplyr::summarise(
@@ -225,10 +221,6 @@ get_key_measures <- function() {
 
 # Prediction models: groups, design, and phenotypic spread ---------------------
 
-# Fits of the model of Ooi et al. (2025) to each phenotype and motion group, the
-# accuracy each fit predicts at the largest training-set size and scan length
-# in `performance`, and a binomial test of how often that accuracy is higher
-# for the high-motion group.
 fit_performance_curves <- function(performance) {
   d <- stats::na.omit(performance)
   params <- d |>
@@ -273,13 +265,10 @@ fit_performance_curves <- function(performance) {
   )
 }
 
-# Cheapest design that reaches `frac` of a phenotype's maximum accuracy under
-# accuracy = k0 * sqrt(1 / (1 + k1 / n + k2 / (n * t))), with cost
-# n * (cost_per_participant + cost_per_minute * t). For a fixed accuracy, cost
-# is minimized at t = sqrt(k2 * cost_per_participant / (k1 * cost_per_minute))
-# minutes. t is rounded to `round_to` minutes, then n solves accuracy =
-# frac * k0 (as n_from_acc() does). k0 cancels, so the design does not depend
-# on it.
+# Cheapest design that reaches `frac` of a phenotype's maximum accuracy. For a
+# fixed accuracy, cost is minimized at
+# t = sqrt(k2 * cost_per_participant / (k1 * cost_per_minute)); t is rounded
+# to `round_to` minutes, then n solves accuracy = frac * k0. k0 cancels.
 optimal_design <- function(
   k1,
   k2,
@@ -293,10 +282,7 @@ optimal_design <- function(
   tibble::tibble(t_opt = t_opt, t = t, n = (k1 + k2 / t) / (1 / frac^2 - 1))
 }
 
-# The `ntot` participants with the lowest and with the highest mean framewise
-# displacement (ties broken by participant ID). This is the only definition of
-# the motion groups: it builds the pool that python/lrr.py fits, and the
-# bootstrap and permutation tests in summarise_phenotype_spread() reapply it.
+# Ties are broken by participant ID.
 flag_motion_groups <- function(fd, sub, ntot = 700) {
   n <- length(fd)
   stopifnot(length(sub) == n, ntot <= n)
@@ -305,9 +291,7 @@ flag_motion_groups <- function(fd, sub, ntot = 700) {
   tibble::tibble(in_low = rank <= ntot, in_high = rank > n - ntot)
 }
 
-# HCPYA participants with all four resting-state runs and complete phenotypes,
-# age, sex, and family, with their mean framewise displacement (unfiltered
-# motion parameters) and motion group. Contains restricted data.
+# Holds restricted data.
 get_model_pool <- function(
   by_run,
   hcpya_unrestricted,
@@ -354,12 +338,9 @@ get_model_pool <- function(
     )
 }
 
-# The pool as python/lrr.py and python/permute_lrr.py read it (R/models.R
-# passes it to them as a temporary file). Phenotypes are prefixed with "y_".
-# `sibtype` sets the permutation blocks in python/permute_lrr.py: MZ or DZ for a
-# twin (genotyped zygosity where available, otherwise self-reported), S for
-# any other participant, including a twin whose co-twin is not in the pool.
-# Holds restricted data.
+# sibtype: MZ or DZ for a twin whose co-twin is in the pool (genotyped zygosity
+# where available, otherwise self-reported), S for anyone else. Holds
+# restricted data.
 make_model_pool_table <- function(model_pool, key_measures, hcpya_restricted) {
   zygosity <- readr::read_csv(hcpya_restricted, show_col_types = FALSE) |>
     dplyr::select(sub = Subject, ZygositySR, ZygosityGT) |>
@@ -393,10 +374,7 @@ make_model_pool_table <- function(model_pool, key_measures, hcpya_restricted) {
     dplyr::rename_with(\(x) paste0("y_", x), dplyr::all_of(key_measures))
 }
 
-# Design matrix for regressing covariates from the phenotypes, as in
-# python/lrr.py: an intercept, then age, sex (1 for M), and mean framewise
-# displacement, in that order, for those named in `covariates` (as the models'
-# outputs record them, e.g. "age+sex" or "age+sex+fd").
+# As covariate_matrix() in python/lrr.py.
 covariate_matrix <- function(model_pool, covariates = "age+sex") {
   order <- c("age", "sex", "fd")
   names <- strsplit(covariates, "+", fixed = TRUE)[[1]]
@@ -409,16 +387,7 @@ covariate_matrix <- function(model_pool, covariates = "age+sex") {
   unname(do.call(cbind, c(list(1), columns[intersect(order, names)])))
 }
 
-# Spread (SD) of each phenotype in the high- vs. low-motion group, as raw
-# scores and as residuals after regressing age and sex within each group (the
-# models see residualized phenotypes). `covariates` sets what is regressed, as
-# in covariate_matrix(). Ratios are high / low. Confidence
-# intervals come from resampling participants and re-forming the groups.
-# p-values come from shuffling mean FD across participants and re-forming the
-# groups, which keeps the overlap between the groups in the null. The
-# omnibus rows summarise all phenotypes by the geometric mean ratio and by
-# the number of ratios above 1. Bootstrap draws are kept for propagating the
-# uncertainty in the ratios.
+# Bootstrap draws are kept to propagate the uncertainty in the ratios.
 summarise_phenotype_spread <- function(
   model_pool,
   key_measures,
@@ -557,22 +526,14 @@ summarise_phenotype_spread <- function(
   )
 }
 
-# Correction for range restriction (Thorndike's Case II; Hunter et al., 2006): a
-# correlation `r` observed where a variable's SD is s corresponds to
-# r * u / sqrt(1 + r^2 * (u^2 - 1)) where its SD is u * s.
+# Thorndike's Case II correction (Hunter et al., 2006).
 correct_range_restriction <- function(r, u) {
   r * u / sqrt(1 + r^2 * (u^2 - 1))
 }
 
-# Accuracy of each motion group's models (python/lrr.py) for one training-set
-# size and scan length, from their test-set predictions. Each participant is
-# predicted once per split, so predictions are pooled over the 10 test folds of
-# a split and then correlated with the (age- and sex-residualized) phenotypes.
-# Pooling allows scoring subsets of the test participants: those in both
-# motion groups (shared) and those in only one (exclusive). `r_fd` is the
-# accuracy of the baseline that uses mean framewise displacement alone.
-# Correlations are averaged over splits on Fisher's z scale. `predictions` are
-# the fits' test-set predictions (bind_lrr()).
+# Predictions are pooled over the test folds of each split, which allows
+# scoring subsets of the test participants (shared, exclusive). r_fd is the
+# motion-only baseline's accuracy.
 rescore_predictions <- function(
   predictions,
   model_pool,
@@ -613,31 +574,11 @@ rescore_predictions <- function(
     )
 }
 
-# Differences in accuracy between the motion groups' models (high minus low),
-# from `rescoring`:
-# - observed: all test participants;
-# - adjusted: the high-motion accuracy corrected to the low-motion spread of
-#   each phenotype (residualized SDs from summarise_phenotype_spread());
-# - shared: both groups' models scored on the participants in both groups,
-#   which holds the test participants fixed, so it compares the models;
-# - exclusive: each group's models scored on the participants in only that
-#   group;
-# - spread_effect (observed minus adjusted) and beyond_spread (adjusted minus
-#   shared): with shared, these split the observed difference into the parts
-#   due to spread, to which participants each group contained beyond their
-#   spread, and to the models;
-# - fd: the motion-only baseline.
-# `differences` averages each over phenotypes. It adds `fold`, the difference
-# in Fisher-z accuracy in `performance` (fig-performance) at the largest
-# training-set size and scan length. Estimates average over all splits;
-# p-values and intervals come from summarise_permutations(), whose
-# permutations refit fewer splits, and are missing for the baseline, which
-# was not permuted. `explained` gives each part's share of the observed
-# difference; the share due to spread (`estimate`) has an interval over the
-# bootstrap draws of the SD ratios. `fits_adjusted` refits the model of Ooi
-# et al. (2025) after correcting every high-motion accuracy in `performance`
-# for spread; `refit = FALSE` skips it, for models fit at only one training-set
-# size and scan length.
+# Estimates average over all splits; p-values and intervals come from
+# summarise_permutations(), whose permutations refit fewer splits.
+# refit = FALSE skips refitting the curves of Ooi et al. (2025) to the
+# spread-corrected accuracies, for models fit at one training-set size and
+# scan length.
 compare_motion_groups <- function(
   rescoring,
   phenotype_spread,
@@ -775,21 +716,10 @@ compare_motion_groups <- function(
   )
 }
 
-# Spread adjustment by inverse-odds weighting (Westreich et al., 2017), a check
-# on the Case II correction in compare_motion_groups(). The high-motion
-# group's test participants are weighted so that the distribution of each
-# phenotype (age and sex regressed within each group, as for the SD ratios)
-# matches its distribution in the low-motion group. The weights are the odds
-# of belonging to the low- rather than the high-motion group given the
-# phenotype, from a logistic regression on both groups' participants (those in
-# both groups enter once for each), normalized to a mean of 1. The logit is
-# quadratic in the phenotype, which matches the means and SDs of two normal
-# distributions, as Case II assumes, or a natural spline with 4 df, which also
-# matches their shapes. Accuracy is the weighted correlation of the
-# predictions pooled over the test folds of each split, averaged over splits
-# on Fisher's z scale, as in rescore_predictions(). In `summary`, `explained`
-# is the share of the observed difference that the weighting removes, and
-# `ess` is the effective sample size of the weights as a share of the group.
+# Inverse-odds weighting (Westreich et al., 2017), a check on the Case II
+# correction. Participants in both groups enter the logistic regression once
+# for each. `ess` is the weights' effective sample size as a share of the
+# group.
 reweight_spread <- function(
   predictions,
   model_pool,
@@ -916,11 +846,7 @@ reweight_spread <- function(
   list(by_measure = dplyr::select(by_measure, -r_none), summary = summary)
 }
 
-# Accuracy of the motion groups' models in permutations of mean framewise
-# displacement (python/permute_lrr.py): one row per permutation and phenotype,
-# with permutation 0 the observed grouping. `runs` are the rows of every
-# branch of run_permutations(), which must share their settings (scheme,
-# seed, splits, training-set size, scan length, and adjustments).
+# The branches of run_permutations() must share their settings.
 read_permutations <- function(runs) {
   d <- runs |>
     dplyr::mutate(perm = as.integer(perm)) |>
@@ -945,29 +871,10 @@ read_permutations <- function(runs) {
   d
 }
 
-# Permutation tests of the differences between the motion groups (high minus
-# low motion), from read_permutations(). Each statistic is the mean over
-# phenotypes of a per-phenotype difference:
-# - fold: Fisher-z accuracy computed within test folds and averaged over
-#   folds and splits, as get_performance() computes it (fig-performance);
-# - observed, adjusted, shared, exclusive, spread_effect, beyond_spread: the
-#   comparisons of compare_motion_groups(), on the r scale, from predictions
-#   pooled over the test folds of each split. The spread correction uses each
-#   permutation's own SD ratios;
-# - spread: the log ratio of the residualized SDs (high / low), as in
-#   summarise_phenotype_spread().
-# p-values are two-sided, (1 + #{|T_perm| >= |T_obs|}) / (1 + P), with a
-# Clopper-Pearson interval for their Monte Carlo error. Intervals invert the
-# test, assuming that a difference shifts the null distribution: T_obs minus
-# the null's 97.5th and 2.5th percentiles (`null_high` and `null_low`), which
-# compare_motion_groups() also subtracts from its estimates. `n_above_p` tests
-# the number of phenotypes with a positive difference against its permutation
-# distribution. `binom_p` and `t_p` are the binomial and one-sample t-tests
-# across phenotypes, and `binom_fpr` and `t_fpr` their rejection rates in the
-# permutations, where the null holds. `by_measure` tests each phenotype, with
-# single-step max-|t| (Westfall-Young) familywise adjustment.
-# `null_correlation` summarises the correlations between phenotypes'
-# differences across permutations. `null` keeps each permutation's statistics.
+# Intervals subtract the null's 97.5th and 2.5th percentiles (null_high,
+# null_low) from the observed statistic. binom_fpr and t_fpr are the rejection
+# rates of the binomial and t-tests across phenotypes in the permutations,
+# where the null holds.
 summarise_permutations <- function(permutations, alpha = 0.05) {
   d <- permutations |>
     dplyr::transmute(
@@ -1106,30 +1013,10 @@ summarise_permutations <- function(permutations, alpha = 0.05) {
   )
 }
 
-# Accuracy of each motion group's models against excluding the same number of
-# participants at random. In each permutation of mean framewise displacement
-# (python/permute_lrr.py), the participants with the lowest (or the highest)
-# permuted FD are a random subset of the pool, of the motion groups' size,
-# drawn so that families stay together. So for each group, the permutations
-# give the accuracy expected had the participants it excludes been excluded at
-# random. Each group is compared with its own pseudo-groups, because the twin
-# scheme makes the two sets differ slightly. Accuracy is on Fisher's z scale,
-# averaged over folds and splits as in get_performance(): `z` over all splits
-# of the main analysis (`performance`), `z_perm0` over the permutations'
-# splits (permutation 0, which the null distributions match).
-# - by_measure: each phenotype's accuracy against the central 1 - alpha of its
-#   null distribution (`null_low`, `null_mid`, `null_high`; `band_*` on the r
-#   scale). p-values are centered on the null mean, with single-step max-|t|
-#   familywise adjustment within each group.
-# - tests: the mean over phenotypes, as the difference from its null mean,
-#   with an interval that inverts the test (as in summarise_permutations()).
-#   `n_below` and `n_above` count phenotypes outside their bands; their
-#   one-sided p-values compare permutation 0's counts with each permutation's.
-# - spread: each group's accuracies corrected (Case II) from its residual SDs
-#   to the pool's, which a random subset has on average, and the share of the
-#   group's difference from random exclusion that the correction removes.
-# `covariates` are those regressed from the phenotypes, as in
-# covariate_matrix().
+# Each group is compared with its own pseudo-groups, because the twin scheme
+# makes the two sets differ slightly. `z` averages over all splits of the main
+# analysis, `z_perm0` over the permutations' splits, which the null
+# distributions match.
 compare_with_random <- function(
   performance,
   permutations,
@@ -1301,23 +1188,8 @@ compare_with_random <- function(
   )
 }
 
-# The comparisons of the motion groups under each adjustment of the models for
-# motion (python/lrr.py): "none"; "fd", mean FD regressed from the phenotypes;
-# and "fdconn", FD's slope removed from the connectivity features. Takes lists
-# of compare_motion_groups() and compare_with_random() results named by
-# adjustment. `table` has one row per adjustment and comparison:
-# - fold: high minus low motion, fold-averaged Fisher z (fig-performance);
-# - low_vs_random and high_vs_random: each group minus random exclusion,
-#   fold-averaged Fisher z (compare_with_random());
-# - observed, adjusted, shared, exclusive, spread_effect, beyond_spread: the
-#   decomposition of compare_motion_groups(), on the r scale of pooled
-#   predictions.
-# Estimates average over all splits; intervals and p-values come from each
-# adjustment's own permutations. `n_positive` counts phenotypes with a positive
-# difference, and `n_below` and `n_above` those outside their random-exclusion
-# band. `accuracy` gives each group's mean accuracy (Fisher z) and its
-# random-exclusion mean under each adjustment, and `explained` the shares of
-# the decomposition (as in compare_motion_groups()).
+# `comparisons` and `random` are lists of compare_motion_groups() and
+# compare_with_random() results, named by adjustment.
 summarise_motion_adjustment <- function(comparisons, random) {
   adjustments <- c("none", "fd", "fdconn")
   stopifnot(
@@ -1375,9 +1247,6 @@ summarise_motion_adjustment <- function(comparisons, random) {
   list(table = table, accuracy = accuracy, explained = explained)
 }
 
-# Supplementary table of phenotype SDs in the two motion groups after
-# regressing age and sex within each group (what the models see), with the
-# SD ratios for raw scores alongside.
 make_spread_table <- function(phenotype_spread) {
   fmt_p <- function(p) {
     dplyr::if_else(p < 0.001, "< .001", sub("^0", "", sprintf("%.3f", p)))

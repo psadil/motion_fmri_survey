@@ -1,8 +1,5 @@
-"""Multitaper spectra of the motion parameters.
-
-Rebuilt from data/motion/gather_spectrum.py and gather_abcc_spectrum.py: the
-same nitime call with the same parameters, on each of the six motion
-parameters of each run of at least 100 volumes.
+"""Multitaper spectra of the motion parameters, with the nitime call of
+data/motion/gather_spectrum.py, which made UKB's spectra.
 """
 
 import nitime.algorithms as tsa
@@ -29,9 +26,8 @@ def _psd(x, tr: float):
 def spectrum_runs(raw: str, out: str, index, tr: float, fill_null: str) -> None:
     """The spectrum (freq, pxx) of each motion parameter (param) of each run.
 
-    fill_null "before" replaces nulls with 0 first, as gather_spectrum.py did
-    for HCPD and HCPYA; "after" does so on the spectra, as it did for SpaceTop.
-    A series that nitime cannot handle is skipped, with a message, as before.
+    fill_null "before" replaces nulls with 0 first, "after" in the spectra. A
+    series that nitime cannot handle is skipped, with a message.
     """
     index = as_list(index)
     d = pl.read_parquet(raw)

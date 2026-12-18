@@ -1,9 +1,4 @@
-# Event files, read in R. A file that is missing is skipped; any other error
-# stops the batch. Each batch is written to one parquet file, which
-# combine_parts() then concatenates.
-
-# Read a file, or return NULL if it does not exist. Only a failed read costs
-# the extra check for the file.
+# NULL if the file does not exist, which is checked only after a failed read.
 read_if_exists <- function(path, read) {
   tryCatch(read(path), error = function(e) {
     if (file.exists(path)) stop(e)
@@ -11,8 +6,6 @@ read_if_exists <- function(path, read) {
   })
 }
 
-# HCP EV files: onset, duration and amplitude, separated by white space, read
-# as data/events/hcp.py read them. Empty files have no rows.
 read_ev_file <- function(path) {
   read_if_exists(path, function(p) {
     readr::read_table(
@@ -24,8 +17,6 @@ read_ev_file <- function(path) {
   })
 }
 
-# One batch of HCP EV files, with the columns of the legacy event files
-# (data/events/derivatives/*.parquet).
 read_hcp_evs <- function(batch) {
   evs <- purrr::map(batch$path, read_ev_file)
   n <- purrr::map_int(evs, NROW)
@@ -40,8 +31,6 @@ read_hcp_evs <- function(batch) {
   )
 }
 
-# ABCC events.tsv: onset, duration, trial_type and, for some tasks,
-# response_time; other columns are dropped.
 read_events_tsv <- function(path) {
   d <- read_if_exists(path, function(p) {
     readr::read_tsv(
@@ -64,7 +53,6 @@ read_events_tsv <- function(path) {
   )
 }
 
-# One batch of ABCC events files, with the run's entities and src.
 read_abcc_events <- function(batch) {
   events <- purrr::map(batch$path, read_events_tsv)
   n <- purrr::map_int(events, NROW)

@@ -1,62 +1,13 @@
 """Functional connectivity for HCPYA participants at each amount of resting-state data.
 
-Follows Ooi et al.'s (2025) connectivity without censoring, as computed by
-CBIG_ME_calc_HCP_FC.m and CBIG_ME_ComputeFC.m (CBIG repository,
-stable_projects/predict_phenotypes/Ooi2024_ME/utilities/FC_utils; vers
-"no_censoring", run order 25):
-
-1. Runs: the four 3T resting-state runs (MSMAll, ICA-FIX cleaned), in
-   alphabetical order: REST1_LR, REST1_RL, REST2_LR, REST2_RL. A participant
-   without all four is an error: the model pool (get_model_pool() in
-   R/cost.R) holds only participants with four runs.
-2. Global signal regression, within each run: the mean of all cortical
-   grayordinates and its temporal derivative are regressed out, along with a
-   constant and a linear trend. Ooi et al. read CBIG's
-   *_hp2000_clean_regress.dtseries.nii, which had the same signals regressed
-   out (Li et al., 2019, https://doi.org/10.1016/j.neuroimage.2019.04.016) but
-   are not part of the HCP release.
-3. Regions: the 400 Schaefer parcels (fs_LR 32k dlabel) and the 19 subcortical
-   structures of the CIFTI file, in the order of Ooi et al.'s
-   CBIG_ME_HCP_labels.txt. A region's time series is the mean over its
-   grayordinates. Cortical labels are matched to the data by surface vertex, so
-   the dlabel may include the medial wall (64,984 vertices) or not (59,412).
-4. Amount of data: for T = 2, 4, ..., 58 min, the first ceil(T / 0.72 s)
-   frames, taken from the runs in order. Each run's regions are correlated over
-   the frames it contributes, and the runs' Fisher z values are averaged,
-   weighted by frames, then transformed back to r. A run that would contribute
-   a single frame is left out, as in Ooi et al. The four runs hold 4,800 frames
-   (57.6 min), so T = 58 min uses all of them.
-
-Averaging over grayordinates and regressing out the global signal are both
-linear in the data, so the script regresses the region means, which gives the
-same result as regressing every grayordinate first (as CBIG's files did) with
-far less memory. The data must be finite.
-
-Output: <out>/sub=<sub>/length=<seconds>/data.parquet with columns edge
-("<i>_<j>", i < j) and value (r). Regions are numbered 1-400 for the Schaefer
-parcels (in label order) and 401-419 for the subcortical structures, matching
-the rows of Ooi et al.'s 419 x 419 matrices.
-
-Differences from make_hcp_fc.py in psadil/cost-of-motion, which produced the
-earlier data/corr:
-- Cortical parcels: dlabel entries were assigned to data columns by position,
-  which misaligns them unless the dlabel lists exactly the data's 59,412
-  vertices.
-- Subcortical regions: CBIG's .label files index FieldTrip's layout, in which
-  the subcortical voxels start at 64,984, but were applied to nibabel's 91,282
-  columns. Each region was shifted 5,572 grayordinates into other structures,
-  and the six regions for the pallidum, putamen, and thalamus fell past the
-  last column and were dropped.
-- Global signal: the parcel label values (1-400) were used as column indices,
-  so the regressor averaged columns 1-400, and its derivative began with the
-  signal's first value instead of 0.
-- Estimator: grayordinates were z-scored, the runs were concatenated in random
-  order, and regions were correlated over the concatenated series.
-  participant_fc(shuffle_runs=True) restores a random run order (seeded by
-  participant ID).
-
-The targets pipeline calls participant_fc() for each participant of the model
-pool (target `fc` in _targets.R, through R/models.R).
+Follows CBIG_ME_calc_HCP_FC.m and CBIG_ME_ComputeFC.m of Ooi et al. (2025)
+(CBIG repository, stable_projects/predict_phenotypes/Ooi2024_ME/utilities/
+FC_utils; vers "no_censoring", run order 25). Ooi et al. read CBIG's
+*_hp2000_clean_regress.dtseries.nii, which are not in the HCP release, so the
+same signals are regressed here (Li et al., 2019,
+https://doi.org/10.1016/j.neuroimage.2019.04.016). Averaging over
+grayordinates and the regression are both linear, so the region means are
+regressed instead of every grayordinate, which needs far less memory.
 """
 
 import logging

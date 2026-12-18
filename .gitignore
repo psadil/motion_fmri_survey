@@ -33,9 +33,7 @@ data/motion/sourcedata
 # SLURM logs of the main job and workers (run.sbatch), which hold participant
 # IDs
 /logs/
-# left from the separate ingest project, merged into _targets.R in December
-# 2026: its store, batch files and SLURM logs hold participant IDs. Delete the
-# folder where it remains.
+# the former ingest project, whose store and logs hold participant IDs
 /jhpce/
 # rendered manuscript, and LaTeX's lists of figures and tables (endfloat)
 _manuscript/

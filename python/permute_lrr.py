@@ -1,76 +1,25 @@
 """Permutation test of the difference in accuracy between the motion groups.
 
-Tests whether the high-motion group's models predict phenotypes more
-accurately than the low-motion group's (fig-performance). The null hypothesis
-is that accuracy does not depend on how participants are grouped by motion.
-Each permutation shuffles mean framewise displacement (FD) across the
-participants of the model pool (target `model_pool_table` in _targets.R). It
-then re-forms the two overlapping groups of 700 by the rule in
-flag_motion_groups() in R/cost.R (rank by FD, ties broken by participant ID). Finally it refits both groups' models with
-fit_split() from python/lrr.py, unchanged, at one training-set size and scan
-length (600 participants and 58 min by default). Permutation 0 is the
-observed grouping.
+Each permutation shuffles mean framewise displacement (FD) across the model
+pool, re-forms the groups by the rule of flag_motion_groups() in R/cost.R, and
+refits both groups' models with fit_split() from python/lrr.py. Permutation 0
+is the observed grouping. Permutation p draws from a generator seeded with
+(seed, p), so its result does not depend on the task that runs it.
 
-Why refit the models. The 18 phenotypes share participants, connectivity, and
-cross-validation folds, and the groups share most of their participants
-(542 of 858 in the pool). So the
-phenotypes' differences in accuracy are correlated, and they are not
-independent of the split into folds. A sign (binomial) test or a t-test
-across phenotypes treats them as independent and does not control the
-false-positive rate. Zeng et al. (2026, bioRxiv,
-doi:10.64898/2026.05.17.724301) describe the same problem for tests across
-cross-validation folds and repetitions. Refitting in every permutation puts
-these dependencies into the null distribution, along with the variability
-from which participants fall in each group.
+`scheme` sets what is exchanged:
+- twin: families with the same makeup of MZ twins, DZ twins and others (S;
+  the `sibtype` column) swap their FD values as blocks, and within a family
+  values move only between members of the same type;
+- family: families of the same size swap values as blocks, then values are
+  shuffled within each family;
+- free: values are shuffled across all participants.
 
-Exchangeability (`scheme`). HCPYA participants are related, and FD is
-correlated within families, most strongly between monozygotic twins. The
-default permutations therefore keep families intact, in a two-level
-simplification of the multi-level block permutation of Winkler et al. (2015,
-NeuroImage, 123, 253-268):
-- twin (default): each participant is MZ or DZ (a twin whose co-twin is in
-  the pool) or S (anyone else). The `sibtype` column, added by
-  make_model_pool_table() in R/cost.R, holds this type. Families with the same
-  makeup (e.g., MZ-MZ-S) swap their FD values as blocks. Within a family,
-  values move only between members of the same type.
-- family: families of the same size swap FD values as blocks, then values
-  are shuffled within each family.
-- free: FD is shuffled across all participants, ignoring families (for
-  comparison).
-
-Outputs. run_task() writes one parquet file for its permutations, with one
-row per permutation and phenotype. Each column holds the accuracy of each
-group's models on Fisher's z scale, averaged over splits:
-- z_fold_{low,high}: correlations within each test fold, averaged over folds,
-  as get_performance() in R/cost.R does (fig-performance).
-- z_pool_{low,high}: correlations of the predictions pooled over a split's
-  test folds, as rescore_predictions() does (the phenotype-spread analysis).
-- z_shared_* and z_exclusive_*: the same, for participants in both groups
-  and for participants in only one group.
-- u: the ratio of the phenotype's SDs (high / low) after the covariates (age
-  and sex by default) are regressed out within each group, as
-  summarise_phenotype_spread() does. It is used for the spread correction.
-The test statistic, such as the mean over phenotypes of z_fold_high -
-z_fold_low, is computed in R. Its p-value is
-(1 + #{|T_perm| >= |T_observed|}) / (1 + number of permutations).
-The observed value comes from permutation 0, which uses the same number of
-splits as the other permutations. It therefore differs slightly from the
-manuscript's 50-split estimate.
-
-Motion adjustments (`covariates`, `feature_covariates`). These are the
-options of fit_split() in python/lrr.py: FD regressed from the phenotypes, or
-FD's slope removed from the connectivity features. The models always see each
-participant's own FD, so only the grouping moves, and the null distribution
-is that of the adjusted models. u is computed with the same covariates as the
-models. Each output records the settings, including the grid of fractions and
-where the adjustments are estimated (columns fracs and adjust_within; see
-python/lrr.py), which read_permutations() in R/cost.R checks.
-
-Computation. The targets pipeline computes the Gram matrix of the pool's
-connectivity at the chosen length once (target `gram_main` in _targets.R) and
-passes it to every task. Task i of n runs permutations i, i + n, i + 2n, ....
-Permutation p draws from a generator seeded with (seed, p), so its result
-does not depend on which task runs it.
+Each output row is a permutation and phenotype, with each group's accuracy on
+Fisher's z scale, averaged over splits: z_fold_* within test folds (as
+get_performance() in R/cost.R), z_pool_* pooled over a split's test folds (as
+rescore_predictions()), and z_shared_* and z_exclusive_* the same for the
+participants in both groups or in only one. u is the ratio of the phenotype's
+residualized SDs (high / low).
 """
 
 import logging

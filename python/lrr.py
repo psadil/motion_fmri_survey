@@ -1,136 +1,14 @@
 """Predict HCPYA phenotypes from resting-state connectivity in motion groups.
 
-Fits fractional ridge regression from functional connectivity (FC) to the 18
-HCPYA phenotypes, separately for the low- and high-motion groups defined in
-the model pool (target `model_pool_table` in _targets.R). Results feed
-fig-performance and the phenotype-spread analysis in index.qmd.
+Follows the release of Ooi et al. (2025) in the CBIG repository
+(stable_projects/predict_phenotypes/Ooi2024_ME), with the changes that the
+manuscript describes, and balanced folds (family_folds()).
 
-Adapted from lrr.py in psadil/cost-of-motion so that the procedure follows
-Ooi et al. (2025, Nature), as released in the CBIG repository under
-stable_projects/predict_phenotypes/Ooi2024_ME:
-
-- Training-set size (prediction/LRR/HCP/CBIG_ME_HCP_LRR_fr.m, "run for each
-  subsample"): for a training-set size N, floor(N / 9) participants are drawn
-  from each of the 9 training folds, plus one more from each of the first
-  N mod 9 folds, so models train on N participants. The cost-of-motion script
-  drew N // 9 participants once from the pooled training folds, so its models
-  trained on N / 9 participants.
-- Covariates (utilities/matlab/predictive_models/LRR_fracridge/
-  CBIG_LRR_frac_workflow.m, step 1): age and sex are regressed from each
-  phenotype within every outer fold, estimated on the training participants
-  and applied to the test participants.
-- Model (CBIG_LRR_frac_innerloop_cv.m and CBIG_LRR_frac_train_test.m):
-  fractional ridge regression without an intercept, with the fraction for
-  each phenotype chosen by 10-fold inner-loop cross-validation on predictive
-  COD.
-- Features: the lower triangle of the correlation matrix, as correlations (the
-  cost-of-motion script used Fisher-z values), without normalization.
-- Outer loop: 10 folds that keep families together, repeated for 50 splits.
-
-Departures from Ooi et al.:
-- No censoring, groups of 700, and training-set sizes 200-600.
-- Fold balance. CBIG_cross_validation_data_split.m deals shuffled families
-  round-robin into folds capped at ceil(n / 10) participants, which can leave
-  a fold several participants short. With 700 participants, a short fold
-  could not supply the 67 that a training set of 600 draws from it. Here,
-  shuffled families are assigned largest first to the fold with the fewest
-  participants, so folds differ by at most one family (in practice, all have
-  70 participants).
-- Inner folds. CBIG_LRR_frac_innerloop_cv.m splits the training participants
-  into inner folds at random (rng(1); cvpartition), so an inner test
-  participant's relatives are usually in the inner training set, which can
-  favor weaker regularization. Here the inner folds also keep families
-  together, using the same balanced split as the outer folds (seed 1).
-- Adjustments in the inner loop. CBIG_LRR_frac_workflow.m regresses the
-  covariates from the phenotypes once per outer fold, and
-  CBIG_LRR_frac_innerloop_cv.m reuses those residuals, so each inner-test
-  participant's phenotypes helped estimate the regression applied to them.
-  Here every adjustment (the covariates regressed from the phenotypes and,
-  with feature_covariates=("fd",), FD's slope removed from the features) is
-  re-estimated on the training participants of every inner fold, as on those
-  of every outer fold. Estimated once per outer fold, FD's slope leaves the
-  adjusted features of the outer training set summing to zero when weighted
-  by centered FD, so an inner-test participant's features are partly
-  determined by the inner-training participants'. That understated the
-  inner-loop accuracy of weakly regularized fits and pushed the choice
-  toward smaller fractions. For age and sex, the effect was negligible.
-- Fractions. Ooi et al. searched 0.05 to 1 in steps of 0.05. The grid here
-  adds 0.001, 0.002, 0.005, 0.01, 0.02, 0.03, and 0.04, so that the choice
-  is not held at 0.05 for weakly predicted phenotypes.
-- Baseline. Each (residualized) phenotype is also predicted from mean
-  framewise displacement (FD) alone, fit by least squares on the same
-  training participants (r_fd and predictive_cod_fd). When FD is regressed
-  from the phenotypes (`covariates` below), the baseline has nothing left to
-  predict, and its columns are null.
-
-Implementation. The models are built from scikit-learn estimators, so that
-every quantity estimated from data (covariate weights, FD slopes, ridge
-weights, and fractions) is estimated in fit() from the training rows it is
-given. Cross-validation clones the whole model and refits it, adjustments
-included, on every training set, outer and inner.
-- make_design() stacks one row per participant of a group: their row in the
-  group's Gram matrix, mean FD, the covariates, and their row of the Gram
-  matrix (Layout). Each participant's confounds thus travel with their row
-  through scikit-learn's row indexing.
-- GramFeatures returns the Gram matrix with respect to the training
-  participants, after FD's slope is removed from the features if asked.
-  FracRidgeGram fits fractional ridge from it, for every fraction at once
-  (see "Computation").
-- ResidualizedTarget regresses the covariates from the phenotypes on the
-  training rows and fits its regressor (a Pipeline of the two above) to the
-  residuals. Predictions are of the residualized phenotypes, the scale on
-  which CBIG scores models, and transform_target() residualizes test
-  participants' phenotypes with the training weights.
-- FracSelectCV is the inner loop. For each split of BalancedGroupKFold, it
-  fits a clone of the model to the inner-training rows and scores every
-  fraction on the inner-test rows. It then picks each phenotype's fraction
-  and refits on all its rows.
-- OuterSplits gives the outer folds and the training subsample drawn from
-  them, and fit_split() fits a clone of FracSelectCV to each.
-
-Computation. Fractional ridge is computed from the participant x participant
-Gram matrix K = X X' instead of an SVD of X. When there are fewer participants
-than edges, the eigenvectors of K and the square roots of its eigenvalues are
-the left singular vectors U and singular values s of X. These are all that
-fracridge (Rokem & Kay, 2020; version 3.0) needs to find the penalty alpha
-that gives each fraction, and predictions for new participants are
-K_new,train U diag(1 / (s^2 + alpha)) U' y. The Gram matrix of the whole pool
-is computed once per scan length, so each fit costs an eigendecomposition of
-an N x N matrix instead of an SVD of an N x 87,571 matrix. check()
-confirms on simulated data that the models' predictions match
-fracridge.fracridge, with and without the adjustment of the features for FD;
-that the inner loop matches fracridge fit to features and phenotypes adjusted
-on each inner-training set; and that a model's predictions do not depend on
-the connectivity or phenotypes of participants outside its training set.
-
-Motion adjustments. Two options adjust the models for mean FD, the variable
-that defines the motion groups. Like the adjustment for age and sex, each is
-estimated on the training participants of every fit, outer and inner, and
-applied to its test participants.
-- covariates=("age", "sex", "fd") regresses FD from each phenotype, along
-  with age and sex.
-- feature_covariates=("fd",) removes from each connectivity edge its
-  least-squares slope on FD. Only the slope is removed, so each edge keeps
-  its mean over the training participants. The model has no intercept and
-  its features are not centered, so removing the means as well would change
-  the model in a second way. With v the training participants' FD minus its
-  mean and P = I - v v' / v'v, the adjusted training features are P X, so
-  remove_fd_from_gram() updates the Gram matrices without forming X. P K P
-  has an exact zero eigenvalue along v, which rounding makes slightly
-  positive. Treated as real, it would dominate the norm that the fractions
-  are taken of, so fracridge_fit() drops eigenvalues below
-  n x machine epsilon x the largest, as fracridge.fracridge drops the
-  corresponding singular value of P X. The `rank` column counts the
-  directions each outer fit kept: n_train, or n_train - 1 with this option.
-Each output records its settings (columns covariates, feature_covariates,
-fracs, and adjust_within).
-
-The targets pipeline runs the models (_targets.R, through R/models.R).
-gram_from_files() computes the pool's Gram matrix at each scan length from the
-connectivity that python/make_hcp_fc.py writes, and fit_group() fits one motion
-group's models for a chunk of outer splits, at every phenotype and
-training-set size. The main analysis fits 50 splits at each of 29 scan
-lengths, and the motion adjustments fit them at 58 min and N = 600 only.
+Fractional ridge is computed from the participant x participant Gram matrix
+K = X X' rather than an SVD of X: with fewer participants than edges, the
+eigenvectors of K and the square roots of its eigenvalues are the left
+singular vectors and singular values of X, which are all that fracridge
+(version 3.0) needs.
 """
 
 import logging
@@ -172,7 +50,7 @@ MEASURE_PREFIX = "y_"
 POOL_COLUMNS = ["sub", "family", "age", "sex", "fd", "in_low", "in_high"]
 # Covariates regressed from the phenotypes, in the order of the design matrix's
 # columns (after the intercept), and those whose slopes can be removed from the
-# features. See "Motion adjustments" above.
+# features.
 COVARIATES = ("age", "sex", "fd")
 DEFAULT_COVARIATES = ("age", "sex")
 FEATURE_COVARIATES = ("fd",)
@@ -399,7 +277,9 @@ def family_folds(families: np.ndarray, n_folds: int, seed: int) -> np.ndarray:
     """Fold for each participant; families stay together and folds stay balanced.
 
     Families are shuffled, then assigned largest first to the fold with the
-    fewest participants. Used for both the outer and the inner folds.
+    fewest participants. CBIG's round-robin assignment can leave a fold too
+    short to supply its share of a training set. Used for both the outer and
+    the inner folds.
     """
     rng = np.random.default_rng(seed)
     _, family, size = np.unique(families, return_inverse=True, return_counts=True)
@@ -497,7 +377,7 @@ def residualize(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Regress covariates (with intercept) from y on training rows; apply to both.
 
-    The explicit form of ResidualizedTarget, used by --check.
+    The explicit form of ResidualizedTarget, used by check().
     """
     beta, *_ = np.linalg.lstsq(covariates[train_idx], y[train_idx], rcond=None)
     return (

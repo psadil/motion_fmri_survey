@@ -30,8 +30,7 @@ def as_list(x) -> list:
 def as_frame(manifest: dict) -> pl.DataFrame:
     """A manifest (an R data frame passed as a named list) as a DataFrame.
 
-    R integers arrive as Int64. The only integer entity is ABCC's run, which
-    the legacy abcc_spectrum.parquet stored as Int8, so integers become Int8.
+    R integers arrive as Int64; the only one, ABCC's run, is stored as Int8.
     """
     d = pl.DataFrame({k: as_list(v) for k, v in manifest.items()})
     return d.with_columns(pl.col(pl.Int64).cast(pl.Int8))

@@ -121,7 +121,7 @@ make_fig_demographics <- function(
     ggplot2::geom_pointrange(
       data = summary_data,
       ggplot2::aes(dataset, mean, ymin = min, ymax = max, color = sex),
-      shape = 20, # 95,
+      shape = 20,
       position = ggplot2::position_dodge(width = 0.25)
     ) +
     ggplot2::coord_cartesian(ylim = c(-0.1, 1)) +
@@ -510,12 +510,6 @@ make_fig_by_time_spacetop <- function(
     ggplot2::theme(legend.position = "bottom")
 }
 
-# Main-text summary of the make_fig_by_time_* figures (which move to the
-# supplement): (a) resting-state FD over time in every dataset with rest scans,
-# averaged over runs (and ABCD sessions), with panel widths proportional to run
-# length so time has the same scale in every panel; (b, c) the two task examples
-# discussed in the text. Event colors are categorical slots (aqua and yellow at
-# their darker steps); (c) avoids the hues of (b) so no color means two things.
 make_fig_by_time <- function(
   by_time,
   hcpya_events,
@@ -663,8 +657,6 @@ make_fig_by_time <- function(
 }
 
 
-# Supplementary version of make_fig_by_run: one box per task and scan, with
-# separate panels for each dataset and session.
 make_fig_by_run_detail <- function(
   by_run,
   demographics,
@@ -806,9 +798,6 @@ make_fig_by_run_detail <- function(
     ggplot2::theme(legend.position = "bottom")
 }
 
-# Shared layout of the cohort-level figures: one row per cohort (add_cohort),
-# grouped by dataset with the dataset name in a strip on the left, optionally
-# with a column per variable.
 cohort_rows <- function(base_size, facets = Dataset ~ ., scales = "free_y") {
   list(
     ggplot2::facet_grid(
@@ -831,8 +820,7 @@ cohort_rows <- function(base_size, facets = Dataset ~ ., scales = "free_y") {
   )
 }
 
-# Rest and task as categorical slots 1-2 (orange at its darker step, which keeps
-# 3:1 contrast on the theme_gray panel)
+# The darker orange keeps 3:1 contrast on theme_gray's panel.
 scale_colour_rest_task <- function() {
   ggplot2::scale_colour_manual(
     values = c(Rest = "#2a78d6", Task = "#d95926"),
@@ -840,9 +828,6 @@ scale_colour_rest_task <- function() {
   )
 }
 
-# All datasets share one FD axis so cohorts can be compared directly. Each box
-# pools every run of one scan type (rest or task) within a cohort (for HCPD, age
-# cohort, split as in make_fig_by_run_detail, which shows each task and scan).
 make_fig_by_run <- function(
   by_run,
   demographics,
@@ -870,11 +855,6 @@ make_fig_by_run <- function(
     cohort_rows(base_size)
 }
 
-# Strict-regime exclusion for the cohorts of make_fig_by_run, from raw (filled)
-# and notch-filtered (open) FD, so the effect of filtering reads as the length
-# of each segment. The lenient regime excludes almost no runs (reported in the
-# caption); make_fig_all_motion_exclusion shows both regimes for each task and
-# scan.
 make_fig_lost_by_cohort <- function(lost_by_cohort, base_size = 10) {
   # reverse puts Rest above Task, as in make_fig_by_run
   dodge <- ggplot2::position_dodge(
@@ -920,12 +900,6 @@ make_fig_lost_by_cohort <- function(lost_by_cohort, base_size = 10) {
     cohort_rows(base_size)
 }
 
-# Combined view of summarise_lost_demographics(): (a) share of runs excluded
-# within cohort quartiles of age and BMI and within each sex, (b) adjusted odds
-# ratios, and (c) the shift in the retained sample. (b) and (c) sit side by
-# side with the same rows, so (c) does not repeat the row labels. Quartiles use
-# an ordinal blue ramp starting at step 300 (step 250 is below 2:1 on the
-# theme_gray panel); sexes use categorical slots 7 and 4 (darker step).
 make_fig_lost_demographics <- function(lost_demographics, base_size = 8) {
   pick <- function(what, labels) {
     lost_demographics |>
@@ -1254,9 +1228,6 @@ make_fig_cost <- function(cost_plot, cost_lost_plot, acc_decrease_plot) {
       ggplot2::theme(legend.position = "bottom")
 }
 
-# Base theme for the prediction figures: theme_minimal() with hairline major
-# gridlines, secondary ink for ticks and legend text, and plot-aligned titles.
-# Colors as in make_fig_spread().
 theme_panel_base <- function(base_size = 9) {
   ink <- "#0b0b0b"
   ink_secondary <- "#52514e"
@@ -1281,9 +1252,6 @@ theme_panel_base <- function(base_size = 9) {
     )
 }
 
-# Colors for training-set sizes: five steps of the sequential blue ramp from
-# the dataviz guidelines (steps 250 to 700), which pass its ordinal checks
-# (monotone lightness, visible steps, light end at 2:1 on white).
 nsub_colors <- function(nsub) {
   levels <- sort(unique(nsub))
   stopifnot(length(levels) == 5)
@@ -1293,20 +1261,9 @@ nsub_colors <- function(nsub) {
   )
 }
 
-# Accuracy of the motion groups' models (fig-performance).
-# (a) Each phenotype's accuracy at the largest training-set size and scan
-#     length (50 splits), against the central 95% of each group's accuracy had
-#     the participants it excludes been excluded at random (from the
-#     permutations, compare_with_random()). Rows are ordered by the difference
-#     between the groups, and the last row is the mean over phenotypes (on
-#     Fisher's z scale, back-transformed), with the band of that mean.
-# (b) The mean over phenotypes at every training-set size and scan length,
-#     against the amount of training data (participants x hours). Lines join
-#     the scan lengths of each training-set size, and points mark 58 min. These
-#     are observed means: the curves of Ooi et al. (2025) are fit to each
-#     phenotype (make_fig_performance_grid()), and their average does not
-#     follow the plateaus within each 14.4-min run.
-# Groups are distinguished by shape (open for low motion), as in fig-spread.
+# (b) shows observed means: the curves of Ooi et al. (2025) are fit to each
+# phenotype, and their average does not follow the plateaus within each
+# 14.4-min run.
 make_fig_performance <- function(performance, random_exclusion) {
   ink <- "#0b0b0b"
   band_color <- "#d6d5cd"
@@ -1464,11 +1421,6 @@ make_fig_performance <- function(performance, random_exclusion) {
     )
 }
 
-# Accuracy of each phenotype's models against the amount of training data
-# (fig-performance-grid), with the curves of Ooi et al. (2025) fit to each
-# phenotype and motion group (fit_performance_curves()), drawn over the scan
-# lengths of each training-set size. Rows are phenotypes, in two blocks of
-# nine; columns are the motion groups.
 make_fig_performance_grid <- function(performance, performance_fits) {
   groups <- c("Low Motion", "High Motion")
   d <- performance |>
@@ -1534,8 +1486,6 @@ make_fig_performance_grid <- function(performance, performance_fits) {
     ggplot2::theme(legend.position = "bottom")
 }
 
-# Names of the 18 phenotypes, for readers outside the HCP (`full` style of
-# label_measure()).
 phenotype_labels <- function() {
   tibble::tribble(
     ~measure                                   , ~full                          ,
@@ -1560,8 +1510,7 @@ phenotype_labels <- function() {
   )
 }
 
-# Phenotype names with words separated by `sep`: `short` as in the earlier
-# figures (abbreviated HCP names), `full` from phenotype_labels().
+# short: abbreviated HCP names; full: phenotype_labels().
 label_measure <- function(measure, sep = "\n", style = c("short", "full")) {
   style <- match.arg(style)
   if (style == "full") {
@@ -1587,13 +1536,6 @@ label_measure <- function(measure, sep = "\n", style = c("short", "full")) {
     stringr::str_replace_all("_", sep)
 }
 
-# Phenotypic spread and model accuracy in the motion groups (fig-spread):
-# (a) SD ratios of the age- and sex-residualized phenotypes, (b) differences in
-# accuracy between the groups' models as observed, corrected for spread, and on
-# the shared participants, and (c) accuracy of the motion-only baseline. Rows
-# are ordered by the observed difference, and the last row summarizes all
-# phenotypes. Colors are the first three slots of the validated categorical
-# palette from the dataviz guidelines, doubled by shape.
 make_fig_spread <- function(motion_comparison, phenotype_spread) {
   ink <- "#0b0b0b"
   ink_secondary <- "#52514e"
@@ -1784,15 +1726,6 @@ make_fig_spread <- function(motion_comparison, phenotype_spread) {
     )
 }
 
-# Permutation test of the difference in accuracy between the motion groups'
-# models (fig-permutation), from summarise_permutations(), for fold-averaged
-# accuracy at the largest training-set size and scan length: (a) the mean
-# difference across phenotypes against its permutation distribution; (b) the
-# number of phenotypes favoring the high-motion group against its permutation
-# distribution and the binomial distribution that a sign test assumes, with
-# shading where the sign test rejects at .05; (c) each phenotype's difference
-# against the central 95% of its permutation distribution. Colors are the
-# first two slots of the categorical palette in fig-spread.
 make_fig_permutation <- function(permutation_tests, alpha = 0.05) {
   ink <- "#0b0b0b"
   ink_secondary <- "#52514e"
@@ -1932,13 +1865,6 @@ make_fig_permutation <- function(permutation_tests, alpha = 0.05) {
     ggplot2::theme(legend.position = "bottom")
 }
 
-# Comparisons of the motion groups under each adjustment of the models for
-# motion (fig-motion-adjustment), from summarise_motion_adjustment(): (a)
-# fold-averaged Fisher-z accuracy, high minus low motion and each group minus
-# random exclusion; (b) the comparisons of fig-spread b, from predictions
-# pooled over the test folds of each split. Bars are 95% intervals from each
-# adjustment's permutations. Colors are the first three slots of the
-# categorical palette in fig-spread, doubled by shape.
 make_fig_motion_adjustment <- function(motion_adjustment) {
   rule <- "#c3c2b7"
   adjustments <- c(

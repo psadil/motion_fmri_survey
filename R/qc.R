@@ -8,7 +8,6 @@ ledoit_wolf_shrinkage <- function(X) {
   mu <- sum(emp_cov_trace) / n_features
   beta_ <- sum(crossprod(X2))
   delta_ <- sum(crossprod(X)^2) / n_samples^2
-  # use delta_ to compute beta
   beta <- 1.0 / (n_features * n_samples) * (beta_ / n_samples - delta_)
   # delta is the sum of the squared coefficients of (<X.T,X> - mu*Id) / p
   delta <- (delta_ - 2.0 * mu * sum(emp_cov_trace) + n_features * mu^2) /
@@ -17,7 +16,6 @@ ledoit_wolf_shrinkage <- function(X) {
   # We do this to prevent shrinking more than "1", which would invert
   # the value of covariances
   beta <- min(beta, delta)
-  # finally get shrinkage
   if (beta == 0) {
     shrinkage <- 0
   } else {
@@ -31,7 +29,6 @@ lw <- function(X) {
   n_samples <- nrow(X)
   n_features <- ncol(X)
   Xc <- scale(X, scale = FALSE)
-  # emp_cov <- cov(X)
   emp_cov <- crossprod(Xc) / n_samples
   mu <- sum(psych::tr(emp_cov)) / n_features
   shrunk_cov <- (1.0 - shrinkage) * emp_cov
@@ -194,7 +191,6 @@ get_cor_by_thresh_hcpya_gold <- function(
           lw() |>
           stats::cov2cor() |>
           corrr::as_cordf() |>
-          # corrr::correlate(quiet = TRUE) |>
           corrr::shave() |>
           corrr::stretch() |>
           na.omit()
@@ -340,13 +336,6 @@ get_ukb_subs <- function(
     dplyr::filter(dataset == "ukb", ses == "2", task == "rest", !filtered) |>
     dplyr::mutate(sub = as.numeric(sub)) |>
     dplyr::semi_join(timeseries, by = dplyr::join_by(sub)) |>
-    # dplyr::filter(
-    #   dplyr::between(
-    #     loc,
-    #     quantile(loc, quantile_range[1]),
-    #     quantile(loc, quantile_range[2])
-    #   )
-    # ) |>
     dplyr::distinct(sub) |>
     dplyr::slice_head(n = n) |>
     purrr::pluck("sub")
