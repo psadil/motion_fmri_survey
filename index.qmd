@@ -216,7 +216,7 @@ Across all analyzed datasets, motion traces exhibited clear power at frequencies
 
 In each scan condition, respiration frequencies were estimated from the translation parameter corresponding to the phase-encoding axis. For each scan, the respiration frequency was identified as the peak of the periodogram of that parameter in the range \SIrange{0.1}{0.6}{\hertz}, and peak frequencies were summarized within participants by their median across the scans of each condition. (The spectra in @sec-fixed-frequency-plots were instead estimated with a multitaper method, as described there.)
 
-To remove respiratory-related frequencies, we adopted an approach similar to the "Fixed Frequency" method of @fair_correction_2020. The lower and upper cutoff frequencies of a second-order infinite-impulse-response notch filter were set at the median and third quartile of the distribution of participants' peak frequencies within each condition (pooling sessions), and the filter was applied forward and backward so that it did not shift the motion parameters in time. Although peak frequencies were estimated from the motion parameters rather than from direct respiratory recordings, the resulting notch filter closely resembled the respiration band filter reported by @fair_correction_2020 (@tbl-filters).
+To remove respiratory-related frequencies, we adopted an approach similar to the "Fixed Frequency" method of @fair_correction_2020. The lower and upper cutoff frequencies of a second-order infinite-impulse-response notch filter were set at the median and third quartile of the distribution of participants' peak frequencies within each condition (pooling sessions), and the filter was applied forward and backward so that it did not shift the motion parameters in time. The resulting stop bands, which were estimated from the motion parameters rather than from direct respiratory recordings, were narrower than the respiratory band reported by @fair_correction_2020 (\SIrange{0.31}{0.43}{\hertz}) and generally centered at lower frequencies (@tbl-filters).
 
 ::: {#tbl-filters after-caption-space="12pt"}
 ```{r}
@@ -234,22 +234,24 @@ freq_limits |>
   dplyr::arrange(dataset, ses) |>
   dplyr::rename(Lower = lower, Upper = upper) |>
   gt::gt(rowname_col = c("dataset", "ses")) |>
-  gt::tab_stubhead(c("Dataset", "Session/Cohort")) |>
+  gt::tab_stubhead(c("Dataset", "Session")) |>
   gt::fmt_number() |>
   gt::fmt_missing(missing_text = "")
 ```
 
-Summary of Parameters Used for Notch Filtering. Each entry indicates the average (across conditions) upper and lower frequency for the filter designed to remove respiration frequencies from motion parameters. These limits are comparable to the range observed in a subset of ABCD participants (N=62) using a respiratory band: \SIrange{0.31}{0.43}{\hertz}\ [@fair_correction_2020]. Note that the motion parameters for the ABCD were filtered as part of the ABCD Community Collection\ [@feczko2021adolescent], rather than with our notch filter.
+Summary of Parameters Used for Notch Filtering. Each entry indicates the average (across conditions) upper and lower frequency for the filter designed to remove respiration frequencies from motion parameters. For the datasets filtered with our notch filter, the bands are narrower than the range observed in a subset of ABCD participants (N=62) using a respiratory band, \SIrange{0.31}{0.43}{\hertz}\ [@fair_correction_2020], and centered at lower frequencies. Note that the motion parameters for the ABCD were filtered as part of the ABCD Community Collection\ [@feczko2021adolescent], rather than with our notch filter; the ABCD rows give the bands it removed, one per session.
 :::
 
-<!-- NOTE FOR AUTHORS (not rendered): the entries of this table come from R/spectrum.R get_limits
-(multitaper spectra, per-scan peaks in 0.15-0.6 Hz, median/Q3 across scans), not from the cutoffs
-that were applied (periodogram peaks, participant medians; jhpce/python/survey_ingest/motion.py,
-saved in data/derived/<dataset>_notch.parquet). The HCPA/HCPD rows use their acquired TR (0.8 s),
-as do the jhpce project's outputs in data/derived/. The legacy files used 0.72 s,
-which put those rows about 11% too high
-(HCPA 0.31-0.36 Hz, about 0.28-0.33 at 0.8 s; HCPD 0.36-0.42, about 0.32-0.37). See
-responses_review.md (#4). -->
+<!-- NOTE FOR AUTHORS (not rendered): the entries of this table are the bands that were applied
+(R/spectrum.R prep_tbl_freq_limits), averaged across conditions: for HCPA, HCPD, HCPYA and
+SpaceTop, the jhpce project's (data/derived/<dataset>_notch.parquet, one band per condition);
+for the UKB, the band of data/motion/gather.py, which it did not save, recomputed from the legacy
+file (R/ukb.R get_ukb_notch, which checks that it reproduces the filtered parameters); for the
+ABCD, the ABCC's band for each session (R/abcd.R ABCC_BANDS). Until December 2026 the table came
+instead from the multitaper spectra (per-scan peaks in 0.15-0.6 Hz, median/Q3 across scans),
+which are not the bands applied, and split HCPD by age. The HCPA/HCPD bands use their acquired
+TR (0.8 s); the legacy files used 0.72 s, which put them about 11% too high. See
+responses_review.md (#4 and #9). -->
 
 ## Classifying High- and Low-Movers {#sec-groups}
 

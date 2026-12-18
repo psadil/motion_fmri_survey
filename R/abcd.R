@@ -10,6 +10,20 @@ get_abcd_entities <- function(abcd_source) {
     convert_abcd_ses()
 }
 
+# The bands that the ABCD Community Collection's XCP-D removed from the motion
+# parameters, one per session, in breaths per minute (Baseline's, 0.31-0.43
+# Hz, is that of Fair et al., 2020), for the filter table
+# (prep_tbl_freq_limits()). The files that the jhpce project reads do not
+# record them. They are the bands with which XCP-D's notch filter (scipy's
+# iirnotch, then filtfilt with constant padding over the run) turns each run's
+# raw parameters into its filtered ones, which holds for all but 11 of the
+# 206,071 runs (checked in December 2026).
+ABCC_BANDS <- tibble::tibble(
+  ses = c("Baseline", "Year2", "Year4", "Year6"),
+  lower_bpm = c(18.582, 15, 14.4, 14.4),
+  upper_bpm = c(25.726, 25, 24, 24)
+)
+
 # The XCP-D motion files that the jhpce project read (relative to the ABCC
 # folder), from its table of runs (data/derived/abcc_runs.parquet). They stand
 # in for the list of files on disk: each run's entities are parsed from them.

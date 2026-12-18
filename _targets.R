@@ -700,16 +700,46 @@ list(
       hcpd_source = hcpd_source
     )
   ),
+  # The notch filter's band as applied, for the filter table (tbl-filters):
+  # the jhpce project's for HCPA, HCPD, HCPYA and SpaceTop, UKB's from its
+  # legacy file (R/ukb.R), and ABCD's from the ABCD Community Collection
+  # (R/abcd.R).
+  tar_target(
+    hcpa_notch_src,
+    "data/derived/hcpa_notch.parquet",
+    format = "file"
+  ),
+  tar_target(
+    hcpd_notch_src,
+    "data/derived/hcpd_notch.parquet",
+    format = "file"
+  ),
+  tar_target(
+    hcpya_notch_src,
+    "data/derived/hcpya_notch.parquet",
+    format = "file"
+  ),
+  tar_target(
+    spacetop_notch_src,
+    "data/derived/spacetop_notch.parquet",
+    format = "file"
+  ),
+  tar_target(survey_py_files, survey_python_files(), format = "file"),
+  tar_target(pixi_lock, "pixi.lock", format = "file"),
+  tar_target(
+    survey_py_env,
+    survey_python_env(survey_py_files, pixi_lock),
+    format = "qs"
+  ),
+  tar_target(ukb_notch, get_ukb_notch(ukb_source, survey_py_env)),
   tar_target(
     freq_limits,
     prep_tbl_freq_limits(
-      hcpa_spectrum = hcpa_spectrum,
-      hcpd_spectrum = hcpd_spectrum,
-      hcpya_spectrum = hcpya_spectrum,
-      spacetop_spectrum = spacetop_spectrum,
-      ukb_spectrum = ukb_spectrum,
-      abcd_spectrum = abcd_spectrum,
-      demographics = demographics
+      hcpa_notch = hcpa_notch_src,
+      hcpd_notch = hcpd_notch_src,
+      hcpya_notch = hcpya_notch_src,
+      spacetop_notch = spacetop_notch_src,
+      ukb_notch = ukb_notch
     )
   ),
   tar_target(fig_hcpa_spectrum, plot_spectrum(hcpa_spectrum), format = "qs"),
