@@ -11,6 +11,7 @@ source("R/ingest_manifests.R")
 source("R/ingest_events.R")
 source("R/ingest_participants.R")
 source("R/models.R")
+source("R/abcc_models.R")
 source("R/hcp.R")
 source("R/ukb.R")
 source("R/abcd.R")
@@ -285,6 +286,12 @@ ingest_targets <- tar_option_with(
     tar_target(
       abcc_phenotype,
       abcc_phenotype_files(ROOTS$abcc),
+      format = "file",
+      deployment = "main"
+    ),
+    tar_target(
+      abcc_model_tables,
+      abcc_model_table_files(ROOTS$abcc),
       format = "file",
       deployment = "main"
     ),
@@ -971,6 +978,181 @@ list(
     packages = "patchwork",
     format = "qs"
   ),
+  # Motion groups in the ABCD (R/abcc_models.R).
+  tar_target(abcc_lrr_py, "python/abcc_lrr.py", format = "file"),
+  tar_target(abcc_fc_py, "python/abcc_fc.py", format = "file"),
+  tar_target(
+    abcc_models_check,
+    check_abcc_models(abcc_lrr_py, abcc_fc_py, lrr_py, models_py_env),
+    format = "qs",
+    deployment = "worker",
+    resources = worker_resources("abcc")
+  ),
+  tar_target(
+    abcc_pilot,
+    abcc_pilot_size(),
+    format = "qs",
+    cue = tar_cue("always")
+  ),
+  tar_target(
+    abcc_children,
+    get_abcc_children(
+      by_run,
+      abcd_demographics,
+      c(abcc_phenotype, abcc_model_tables),
+      abcc_phenotype_dir(abcc_phenotype),
+      abcc_pilot
+    )
+  ),
+  tar_target(abcc_rest_runs, get_abcc_rest_runs(by_run, abcc_children)),
+  tar_target(abcc_fc_runs, make_abcc_fc_runs(manifest_abcc, abcc_rest_runs)),
+  tar_target(
+    abcc_fc_chunks,
+    split_abcc_fc_runs(abcc_fc_runs),
+    iteration = "list",
+    format = "qs"
+  ),
+  tar_target(
+    abcc_fc,
+    abcc_chunk_fc(abcc_fc_chunks, abcc_fc_py, models_py_env),
+    pattern = map(abcc_fc_chunks),
+    deployment = "worker",
+    resources = worker_resources("abcc")
+  ),
+  tar_target(abcc_parcels, choose_abcc_parcels(abcc_fc), format = "qs"),
+  tar_target(abcc_runs, abcc_usable_runs(abcc_rest_runs, abcc_parcels)),
+  tar_target(
+    abcc_gram_runs,
+    abcc_run_gram(abcc_fc, abcc_parcels, abcc_fc_py, models_py_env),
+    format = "qs",
+    deployment = "worker",
+    resources = worker_resources("large")
+  ),
+  tar_target(
+    abcc_chunks,
+    unname(split(ABCC_SPLITS, (seq_along(ABCC_SPLITS) - 1L) %/% ABCC_CHUNK)),
+    iteration = "list",
+    format = "qs"
+  ),
+  tar_target(
+    abcc_perm_blocks,
+    make_abcc_perm_blocks(abcc_n_perm()),
+    iteration = "list",
+    format = "qs",
+    cue = tar_cue("always")
+  ),
+  tarchetypes::tar_map(
+    values = ABCC_CONTRASTS,
+    names = contrast,
+    tar_target(
+      abcc_units,
+      make_abcc_units(
+        contrast,
+        abcc_children,
+        abcc_runs,
+        abcc_lrr_py,
+        models_py_env
+      )
+    ),
+    tar_target(
+      abcc_gram,
+      abcc_unit_gram(
+        abcc_units,
+        abcc_fc,
+        abcc_gram_runs,
+        abcc_fc_py,
+        models_py_env
+      ),
+      format = "qs",
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("large")
+    ),
+    tar_target(abcc_adjust, abcc_adjustment_rows(adjustments)),
+    tar_target(
+      abcc_perm_adjust,
+      dplyr::filter(abcc_adjust, measures == "phenotypes")
+    ),
+    tar_target(
+      abcc_lrr,
+      fit_abcc(
+        abcc_gram,
+        abcc_units,
+        abcc_adjust,
+        abcc_chunks,
+        abcc_n_train,
+        abcc_lrr_py,
+        lrr_py,
+        models_py_env,
+        abcc_models_check
+      ),
+      pattern = cross(abcc_adjust, abcc_chunks),
+      iteration = "list",
+      format = "qs",
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("abcc")
+    ),
+    tar_target(
+      abcc_perm,
+      run_abcc_permutations(
+        abcc_gram,
+        abcc_units,
+        abcc_perm_adjust,
+        abcc_perm_blocks,
+        abcc_n_train,
+        abcc_lrr_py,
+        lrr_py,
+        models_py_env,
+        abcc_models_check
+      ),
+      pattern = cross(abcc_perm_adjust, abcc_perm_blocks),
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("abcc")
+    )
+  ),
+  tar_target(
+    abcc_n_train,
+    choose_abcc_n_train(
+      list(c1 = abcc_units_c1, c2 = abcc_units_c2, c3 = abcc_units_c3),
+      abcc_lrr_py,
+      models_py_env
+    ),
+    format = "qs"
+  ),
+  tar_target(
+    abcc_scores,
+    bind_abcc(list(abcc_lrr_c1, abcc_lrr_c2, abcc_lrr_c3), "scores")
+  ),
+  tar_target(
+    abcc_pooled,
+    bind_abcc(list(abcc_lrr_c1, abcc_lrr_c2, abcc_lrr_c3), "pooled")
+  ),
+  tar_target(
+    abcc_permutations,
+    dplyr::bind_rows(abcc_perm_c1, abcc_perm_c2, abcc_perm_c3)
+  ),
+  tar_target(
+    abcc_design,
+    summarise_abcc_design(
+      list(c1 = abcc_units_c1, c2 = abcc_units_c2, c3 = abcc_units_c3),
+      abcc_n_train,
+      abcc_parcels
+    ),
+    format = "qs"
+  ),
+  tar_target(
+    abcc_fits,
+    summarise_abcc_fits(abcc_scores, abcc_pooled),
+    format = "qs"
+  ),
+  tar_target(
+    abcc_tests,
+    summarise_abcc_permutations(abcc_permutations, abcc_children),
+    format = "qs"
+  ),
+  tar_target(fig_abcc, make_fig_abcc(abcc_tests), format = "qs"),
   tar_target(fig_power, make_fig_power(by_run, lost), format = "qs"),
   tar_target(
     fig_hcp_psych,
