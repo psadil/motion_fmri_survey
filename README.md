@@ -98,6 +98,12 @@ One SLURM job (`run.sbatch`) runs targets' main process, which builds most targe
 
    Expect the job to take several hours (not days).
 
+   To render only the manuscript again, for instance after editing `index.qmd`, use the smaller render job once `run.sbatch` has built everything else. It builds `report` alone, without checking the targets upstream of it:
+
+   ```bash
+   sbatch render.sbatch
+   ```
+
 4. Copy `_manuscript/` back to the Mac for the rendered manuscript. To work with the results locally, copy JHPCE's, without the ingest's batch files:
 
    ```bash

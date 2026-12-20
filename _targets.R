@@ -1135,5 +1135,7 @@ list(
     abcc_vs_abcd_summary,
     summarise_abcc_vs_abcd(abcc_vs_abcd, by_run)
   ),
-  tarchetypes::tar_quarto(report, quiet = FALSE)
+  # index.qmd reads its targets itself. retrieval = "none" keeps the main
+  # process from loading a second copy of them (about 16 GB).
+  tarchetypes::tar_quarto(report, quiet = FALSE, retrieval = "none")
 )
