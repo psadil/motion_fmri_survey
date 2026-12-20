@@ -576,20 +576,15 @@ get_abcd_exclusion_demographics <- function(abcd_source, abcd_demographics) {
     dplyr::distinct()
 }
 
+# The official QC flags a task in a session, so it removes all of that
+# session's runs of the task; the extra runs are removed one by one.
 exclude_bad_abcd_scan <- function(d, abcd_source, phenotypes) {
   official <- get_abcd_exclusion_official(phenotypes)
-  runs <- get_abcd_entities(abcd_source) |>
+  extra_runs <- get_abcd_entities(abcd_source) |>
     dplyr::select(-src) |>
     dplyr::filter((task == "rest" & run > 4) | (!(task == "rest") & run > 2))
 
-  to_exclude <- dplyr::bind_rows(
-    list(official = official, extra_runs = runs),
-    .id = "notes"
-  ) |>
-    dplyr::summarise(
-      notes = stringr::str_c(notes, collapse = "|"),
-      .by = c(sub, ses, task, run)
-    )
-
-  d |> dplyr::anti_join(to_exclude, by = dplyr::join_by(sub, ses, task, run))
+  d |>
+    dplyr::anti_join(official, by = dplyr::join_by(sub, ses, task)) |>
+    dplyr::anti_join(extra_runs, by = dplyr::join_by(sub, ses, task, run))
 }
