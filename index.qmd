@@ -160,8 +160,8 @@ check_claim(
   power_range(FALSE, "strict")
 )
 check_claim(
-  identical(power_range(TRUE, "strict"), c("0.47", "0.55")),
-  "or to 0.47--0.55 with filtered motion (tbl-overview)",
+  identical(power_range(TRUE, "strict"), c("0.47", "0.56")),
+  "or to 0.47--0.56 with filtered motion (tbl-overview)",
   power_range(TRUE, "strict")
 )
 ```
@@ -197,7 +197,7 @@ check_claim(
 |                           |     affected by motion-based exclusion for the largest datasets, but in                    |
 |                           |     smaller (600--800 participant) datasets that sample from high-motion                   |
 |                           |     demographics (HCPA, HCPD), power to detect $r = 0.1$ falls from                        |
-|                           |     0.70--0.75 to 0.29--0.40, or to 0.47--0.55 with filtered motion                        |
+|                           |     0.70--0.75 to 0.29--0.40, or to 0.47--0.56 with filtered motion                        |
 |                           |     (@fig-power).                                                                          |
 |                           | -   Excluding the participants who move most lowers predictive accuracy relative to        |
 |                           |     excluding as many participants at random, mostly by removing motion-related variance   |
