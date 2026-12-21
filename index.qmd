@@ -942,8 +942,8 @@ check_claim(
   multiplier_at("abcd", 0.2)
 )
 check_claim(
-  multiplier_at("abcd", 0.1) > 10,
-  "ABCD at 0.1 mm: more than an order of magnitude (Results)",
+  round(multiplier_at("abcd", 0.1), -1) == 10,
+  "ABCD at 0.1 mm: approximately an order of magnitude (Results)",
   multiplier_at("abcd", 0.1)
 )
 check_claim(
@@ -958,7 +958,7 @@ check_claim(
 )
 ```
 
-To estimate the cost of a study, we set a target sample size as the number of participants within each dataset. In ABCD, applying a common threshold of \SI{0.2}{\milli\meter} average framewise displacement increased the required recruitment budget by about half (a factor of approximately 1.5) to reach the target usable sample size (@fig-cost a). A stricter threshold of \SI{0.1}{\milli\meter} increased costs by more than an order of magnitude. In the UKB, applying the same \SI{0.1}{\milli\meter} threshold would result in more than a 20-fold increase in the cost required to achieve the desired sample size. Under fixed budgets, applying a \SI{0.1}{\milli\meter} threshold would result in less than one in four recruited participants contributing usable data (@fig-cost b). Thus, estimated budgets depend heavily on expected exclusion rates, which can vary substantially across datasets and populations.
+To estimate the cost of a study, we set a target sample size as the number of participants within each dataset. In ABCD, applying a common threshold of \SI{0.2}{\milli\meter} average framewise displacement increased the required recruitment budget by about half (a factor of approximately 1.5) to reach the target usable sample size (@fig-cost a). A stricter threshold of \SI{0.1}{\milli\meter} increased costs by approximately an order of magnitude. In the UKB, applying the same \SI{0.1}{\milli\meter} threshold would result in more than a 20-fold increase in the cost required to achieve the desired sample size. Under fixed budgets, applying a \SI{0.1}{\milli\meter} threshold would result in less than one in four recruited participants contributing usable data (@fig-cost b). Thus, estimated budgets depend heavily on expected exclusion rates, which can vary substantially across datasets and populations.
 
 ```{r}
 #| label: accdata
