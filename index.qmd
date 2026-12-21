@@ -779,6 +779,22 @@ drop_spacetop <- round(max(lost_drop$drop[lost_drop$dataset == "spacetop"]))
 lenient_max <- sprintf("%.1f", 100 * max(lost_by_cohort$lenient))
 ```
 
+```{r}
+#| label: check-lost
+#| include: false
+
+# Strict exclusion in each ABCD session, by type of run
+abcd_strict <- dplyr::filter(lost_by_cohort, dataset == "abcd", !filtered)
+abcd_by_session <- abcd_strict |>
+  dplyr::select(type, group, strict) |>
+  tidyr::pivot_wider(names_from = group, values_from = strict)
+check_claim(
+  with(abcd_by_session, pmin(Baseline, Year2) > Year4 & Year4 > Year6),
+  "in the ABCD, exclusion was highest at baseline and Year 2 and declined at Years 4 and 6 (Results)",
+  with(abcd_strict, setNames(strict, paste(type, group)))
+)
+```
+
 ::: {#fig-lost}
 ```{r}
 #| label: lost
@@ -793,7 +809,7 @@ Rates of Exclusion Before and After Respiratory Filtering. Points mark the perce
 
 To quantify the practical consequences of motion-based quality control, we simulated exclusion under two commonly used regimes: a "lenient" and a "strict" threshold (@sec-thresholding). Across datasets, motion-related exclusion rates were substantial and highly variable, indicating that identical thresholds can produce dramatically different levels of data loss depending on cohort characteristics (@fig-lost).
 
-Under the strict regime, more than half of the runs would be excluded in several datasets. In the UKB, where each participant had one task run per session, strict thresholds would exclude the task data of over \SI{80}{\percent} of participants, substantially reducing the usable sample size. In contrast, only \SIrange{`r strict_pct(dataset == "spacetop", fn = min)`}{`r strict_pct(dataset == "spacetop", fn = max)`}{\percent} of SpaceTop runs would be excluded, highlighting the low motion of this smaller, intensively sampled cohort (although its shorter TR also lowers framewise displacement; @sec-limitations). In the ABCD, exclusion was highest at baseline (\SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest")`}{\percent} of resting-state and \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Task")`}{\percent} of task runs) and declined across follow-up sessions (\SIrange{`r strict_pct(dataset == "abcd", group == "Year6", fn = min)`}{`r strict_pct(dataset == "abcd", group == "Year6", fn = max)`}{\percent} by Year 6), consistent with the high motion observed in younger participants. The lenient regime, by contrast, excluded at most \SI{`r lenient_max`}{\percent} of runs in any group (@fig-lost; rates for individual tasks and scans are shown in @fig-lost-detail).
+Under the strict regime, more than half of the runs would be excluded in several datasets. In the UKB, where each participant had one task run per session, strict thresholds would exclude the task data of over \SI{80}{\percent} of participants, substantially reducing the usable sample size. In contrast, only \SIrange{`r strict_pct(dataset == "spacetop", fn = min)`}{`r strict_pct(dataset == "spacetop", fn = max)`}{\percent} of SpaceTop runs would be excluded, highlighting the low motion of this smaller, intensively sampled cohort (although its shorter TR also lowers framewise displacement; @sec-limitations). In the ABCD, exclusion was highest at baseline and Year 2 (at baseline, \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest")`}{\percent} of resting-state and \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Task")`}{\percent} of task runs) and declined at Years 4 and 6 (\SIrange{`r strict_pct(dataset == "abcd", group == "Year6", fn = min)`}{`r strict_pct(dataset == "abcd", group == "Year6", fn = max)`}{\percent} by Year 6), consistent with the high motion observed in younger participants. The lenient regime, by contrast, excluded at most \SI{`r lenient_max`}{\percent} of runs in any group (@fig-lost; rates for individual tasks and scans are shown in @fig-lost-detail).
 
 These results demonstrate that motion thresholds do not operate uniformly across studies. Instead, they interact with the demographic and behavioral composition of each cohort to determine the effective analytic sample.
 
