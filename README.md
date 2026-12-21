@@ -115,7 +115,7 @@ One SLURM job (`run.sbatch`) runs targets' main process, which builds most targe
 
    `targets::tar_outdated()` should then list nothing, or only `report` if it did not render on JHPCE. The store holds the ingest's outputs, the Gram matrices, the fits, the permutations, and the connectivity files' checksums rather than the files themselves, so the Mac needs neither `data/fc` nor HCP1200.
 
-Settings are environment variables, read when the pipeline starts (`R/cluster.R`, `R/ingest_config.R`), except `SURVEY_ROOT_HCPYA` for `fc`, read when it runs (`R/models.R`):
+Settings are environment variables, read when the pipeline starts (`R/cluster.R`, `R/ingest_config.R`), except `SURVEY_ROOT_HCPYA` for `fc`, read when it runs (`R/models.R`), and `SURVEY_ABCC_PILOT` and `SURVEY_ABCC_PERMUTATIONS`, read when the ABCD motion-groups experiment's targets run (`R/abcc_models.R`):
 
 | Variable | Default | |
 | --- | --- | --- |
@@ -125,6 +125,9 @@ Settings are environment variables, read when the pipeline starts (`R/cluster.R`
 | `SURVEY_MAC_WORKERS`, `SURVEY_MAC_MEMORY` | 25, 0.8 | MAC workers, and the memory each requests (GB) |
 | `SURVEY_MODELS_WORKERS`, `SURVEY_MODELS_MEMORY` | 50, 1.6 | model workers, and the memory each requests (GB) |
 | `SURVEY_LARGE_WORKERS`, `SURVEY_LARGE_MEMORY` | 1, 64 | the worker for ABCD's spectra and `icc`, and its memory (GB) |
+| `SURVEY_ABCC` | `off` | `on` puts the ABCD motion-groups experiment (`R/abcc_models.R`) in the pipeline |
+| `SURVEY_ABCC_PILOT`, `SURVEY_ABCC_PERMUTATIONS` | 0, 1000 | the experiment's number of children, drawn at random (0 for all of them), and of permutations |
+| `SURVEY_ABCC_WORKERS`, `SURVEY_ABCC_MEMORY` | 50, 3.3 | the experiment's workers, and the memory each requests (GB) |
 | `SURVEY_WORKER_MINUTES`, `SURVEY_WORKER_WALL_MINUTES` | 240, 150 | SLURM's time limit for a worker, and the time after which it takes no new task |
 | `SURVEY_PARTITION`, `SURVEY_SLURM_CONSTRAINT` | `shared`, `intel` | SLURM partition, and the node feature workers need (`none` for any node) |
 | `SURVEY_LOGS` | `logs` | the workers' logs |

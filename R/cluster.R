@@ -41,6 +41,10 @@ CLUSTER <- list(
       workers = as.integer(survey_setting("SURVEY_MODELS_WORKERS", "50")),
       memory = as.numeric(survey_setting("SURVEY_MODELS_MEMORY", "1.6"))
     ),
+    abcc = list(
+      workers = as.integer(survey_setting("SURVEY_ABCC_WORKERS", "50")),
+      memory = as.numeric(survey_setting("SURVEY_ABCC_MEMORY", "3.3"))
+    ),
     large = list(
       workers = as.integer(survey_setting("SURVEY_LARGE_WORKERS", "1")),
       memory = as.numeric(survey_setting("SURVEY_LARGE_MEMORY", "64"))
