@@ -65,7 +65,8 @@ get_ukb_notch <- function(src, py_env, n_batches = 20L, n_check = 50L) {
     index,
     "task",
     UKB_TR,
-    "none"
+    "none",
+    "pymrimisc"
   )
   both <- dplyr::inner_join(
     arrow::read_parquet(

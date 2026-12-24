@@ -68,7 +68,8 @@ def read_runs(reader: str, manifest: dict, out: str) -> None:
 
     manifest: one entry per run: its entities (sub, ses, ...) and the files to
     read (path and, for transforms, boldref). A run with a missing file is left
-    out (runs_table() then marks it missing); any other error stops the batch.
+    out (runs_table() then marks it missing); any other error stops the batch,
+    with a message that names the run's file.
     """
     runs = as_frame(manifest)
     keys = entities(runs)
@@ -79,6 +80,8 @@ def read_runs(reader: str, manifest: dict, out: str) -> None:
             d = READERS[reader](*(row[p] for p in paths))
         except FileNotFoundError:
             continue
+        except Exception as e:
+            raise RuntimeError(f"Could not read {row[paths[0]]}: {e!r}") from e
         frames.append(
             d.select(
                 *(pl.lit(row[k], dtype=runs.schema[k]).alias(k) for k in keys),
