@@ -34,7 +34,7 @@ targets::tar_option_set(
 # ("before") or in the filtered parameters and spectra ("after").
 read_values <- tibble::tibble(
   dataset = c("hcpa", "hcpd", "hcpya", "spacetop", "abcc"),
-  reader = c("hcp", "hcp", "hcp", "fmriprep", "transforms"),
+  reader = c("hcp", "hcp", "hcp", "transforms", "transforms"),
   index = list(
     quote(INDEX$hcp),
     quote(INDEX$hcp),
@@ -45,7 +45,15 @@ read_values <- tibble::tibble(
   tr = c(TR$hcpa, TR$hcpd, TR$hcpya, TR$spacetop, TR$abcc),
   fill_null = c("none", "before", "before", "after", "none"),
   batch_size = c(250L, 250L, 250L, 100L, 500L),
-  manifest = rlang::syms(paste0("manifest_", dataset))
+  manifest = rlang::syms(paste0("manifest_", dataset)),
+  # What a dataset's motion must pass before its runs are read.
+  check = list(
+    NULL,
+    NULL,
+    NULL,
+    quote(spacetop_motion_check),
+    quote(abcc_motion_check)
+  )
 )
 
 # peak_col: the translation along the phase-encoding direction.
@@ -64,7 +72,7 @@ abcc_values <- tibble::tibble(
     quote(ROOTS$abcc_fmriprep),
     quote(file.path(ROOTS$abcc, ABCC_XCPD))
   ),
-  suffixes = list(quote(c(ABCC_XFM, ABCC_BOLDREF)), "_motion.tsv")
+  suffixes = list(quote(c(HMC_XFM, HMC_BOLDREF)), "_motion.tsv")
 )
 
 event_values <- tibble::tibble(
@@ -155,14 +163,29 @@ ingest_targets <- tar_option_with(
       deployment = "main"
     ),
     tar_target(
-      spacetop_confounds,
-      git_ls_files(ROOTS$spacetop, SPACETOP_CONFOUNDS, spacetop_head),
+      spacetop_files,
+      git_ls_files(ROOTS$spacetop, SPACETOP_FILES, spacetop_head),
+      deployment = "main"
+    ),
+    tar_target(
+      manifest_spacetop_confounds,
+      spacetop_motion(spacetop_files, ROOTS$spacetop, SPACETOP_CONFOUNDS),
       deployment = "main"
     ),
     tar_target(
       manifest_spacetop,
-      spacetop_motion(spacetop_confounds, ROOTS$spacetop),
+      spacetop_transforms(spacetop_files, ROOTS$spacetop),
       deployment = "main"
+    ),
+    tar_target(
+      spacetop_motion_check,
+      check_motion(
+        manifest_spacetop,
+        manifest_spacetop_confounds,
+        "fMRIPrep's confounds",
+        TR$spacetop,
+        survey_py_env
+      )
     ),
     tar_map(
       values = abcc_values,
@@ -206,7 +229,7 @@ ingest_targets <- tar_option_with(
       names = "dataset",
       tar_target(
         batches,
-        assign_batches(manifest, batch_size),
+        assign_batches(manifest, batch_size, check),
         iteration = "group",
         deployment = "main"
       ),
@@ -302,12 +325,14 @@ ingest_targets <- tar_option_with(
     ),
     tar_target(
       abcc_motion_check,
-      check_abcc_motion(
+      check_motion(
         manifest_abcc,
         manifest_abcc_xcpd,
-        notch_abcc,
+        "XCP-D",
         TR$abcc,
-        survey_py_env
+        survey_py_env,
+        notch = notch_abcc,
+        band_by = "ses"
       )
     ),
 
@@ -482,11 +507,7 @@ list(
   ),
   tar_target(hcpa_exclusion, get_hcp_ls_exclusion_by_other(hcpa_exclusion_src)),
   tar_target(hcpd, get_hcp(motion_hcpd, hcpd_exclusion, scans = hcpd_scans)),
-  tar_target(
-    abcd_source,
-    read_abcc_sources(runs_abcc, abcc_motion_check),
-    format = "qs"
-  ),
+  tar_target(abcd_source, read_abcc_sources(runs_abcc), format = "qs"),
   tar_target(
     abcd_exclusion,
     get_abcd_exclusion_demographics(abcd_source, abcd_demographics)

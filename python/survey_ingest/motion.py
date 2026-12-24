@@ -48,18 +48,8 @@ def _read_hcp(path: str) -> pl.DataFrame:
     )
 
 
-def _read_fmriprep(path: str) -> pl.DataFrame:
-    """One fMRIPrep confounds file."""
-    return (
-        pl.read_csv(path, separator="\t", null_values="n/a")
-        .select(pl.selectors.starts_with("rot", "trans", "rmsd"))
-        .drop(pl.selectors.ends_with("power2"), pl.selectors.contains("deriv"))
-        .with_row_index("t")
-    )
-
-
 def _read_transforms(path: str, boldref: str) -> pl.DataFrame:
-    """One run's fMRIPrep head-motion transforms (ABCC)."""
+    """One run's fMRIPrep head-motion transforms (SpaceTop, ABCC)."""
     ref = transforms.read_reference(boldref)
     fsl = transforms.to_fsl(transforms.read_transforms(path), ref)
     return (
@@ -69,11 +59,7 @@ def _read_transforms(path: str, boldref: str) -> pl.DataFrame:
     )
 
 
-READERS = {
-    "hcp": _read_hcp,
-    "fmriprep": _read_fmriprep,
-    "transforms": _read_transforms,
-}
+READERS = {"hcp": _read_hcp, "transforms": _read_transforms}
 COLUMNS = [*PARAMS, "rmsd"]
 
 

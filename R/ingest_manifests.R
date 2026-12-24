@@ -249,6 +249,70 @@ hcpya_evs <- function(runs, root) {
     dplyr::arrange(path)
 }
 
+# fMRIPrep's head-motion transforms (SpaceTop, ABCC) --------------------------
+
+# A run's transforms, and the image that they are relative to.
+HMC_XFM <- "_from-orig_to-boldref_mode-image_desc-hmc_xfm.txt"
+HMC_BOLDREF <- "_desc-hmc_boldref.nii.gz"
+
+# The largest share of a session's runs of a task that may lack a file.
+MAX_MISSING <- 0.001
+
+# Adds each run's boldref to runs, a manifest of transforms. Stops if root looks
+# incomplete, because the runs it lacks would drop out of the survey unnoticed:
+# transforms without a boldref (there tells which files exist), or runs of
+# expected, a manifest of the same runs' other files, without transforms.
+# expected_runs and remedy complete the message.
+with_boldrefs <- function(runs, there, expected, expected_runs, root, remedy) {
+  runs <- dplyr::mutate(
+    runs,
+    boldref = stringr::str_replace(path, stringr::fixed(HMC_XFM), HMC_BOLDREF)
+  )
+  lacks <- dplyr::bind_rows(
+    boldref = dplyr::mutate(runs, lacking = !there(boldref)),
+    transforms = expected |>
+      dplyr::left_join(
+        dplyr::transmute(runs, sub, ses, task, run, lacking = FALSE),
+        by = INDEX$bids
+      ) |>
+      dplyr::mutate(lacking = dplyr::coalesce(lacking, TRUE)),
+    .id = "file"
+  ) |>
+    dplyr::summarise(
+      lacking = sum(lacking),
+      runs = dplyr::n(),
+      .by = c(file, ses, task)
+    ) |>
+    dplyr::filter(lacking > MAX_MISSING * runs) |>
+    dplyr::arrange(file, ses, task)
+  if (nrow(lacks) > 0) {
+    stop(
+      root,
+      " looks incomplete:\n",
+      paste0(
+        "- ",
+        lacks$ses,
+        " ",
+        lacks$task,
+        ": ",
+        lacks$lacking,
+        " of ",
+        lacks$runs,
+        dplyr::if_else(
+          lacks$file == "boldref",
+          paste0(" transforms have no *", HMC_BOLDREF),
+          paste0(" ", expected_runs, " have no *", HMC_XFM)
+        ),
+        collapse = "\n"
+      ),
+      "\n",
+      remedy,
+      call. = FALSE
+    )
+  }
+  runs
+}
+
 # SpaceTop --------------------------------------------------------------------
 
 git_lines <- function(root, args) {
@@ -283,10 +347,15 @@ git_ls_files <- function(root, pattern, head) {
   git_lines(root, c("ls-files", "--", shQuote(pattern)))
 }
 
-SPACETOP_CONFOUNDS <- "sub-*/ses-*/func/*_desc-confounds_timeseries.tsv"
+SPACETOP_CONFOUNDS <- "_desc-confounds_timeseries.tsv"
+SPACETOP_FILES <- paste0(
+  "sub-*/ses-*/func/*",
+  c(HMC_XFM, HMC_BOLDREF, SPACETOP_CONFOUNDS)
+)
 
 # Entities stay strings, with their leading zeros.
-spacetop_motion <- function(files, root) {
+spacetop_motion <- function(files, root, suffix) {
+  files <- files[endsWith(files, suffix)]
   tibble::tibble(
     sub = stringr::str_match(files, "^sub-([^/]+)/")[, 2],
     ses = stringr::str_match(files, "/ses-([^/]+)/")[, 2],
@@ -297,14 +366,31 @@ spacetop_motion <- function(files, root) {
     dplyr::arrange(path)
 }
 
+# SpaceTop's motion is computed from the transforms, because its confounds have
+# the parameters of fMRIPrep 25.1.4 (python/survey_ingest/transforms.py). In a
+# datalad dataset, a listed file whose content was not downloaded is a broken
+# link, which file.exists() reports as missing.
+spacetop_transforms <- function(files, root) {
+  spacetop_motion(files, root, HMC_XFM) |>
+    dplyr::filter(file.exists(path)) |>
+    with_boldrefs(
+      there = file.exists,
+      expected = spacetop_motion(files, root, SPACETOP_CONFOUNDS),
+      expected_runs = "runs with confounds",
+      root = root,
+      remedy = paste(
+        "Files that are listed but not downloaded count as missing.",
+        "README.md (\"File lists\") has the command that downloads them."
+      )
+    )
+}
+
 # ABCC ------------------------------------------------------------------------
 
 # ABCD's motion is computed from fMRIPrep's head-motion transforms, because
 # XCP-D's motion files leave out the runs with the most motion: XCP-D writes
 # nothing for a run with less than 240 s at or below 0.3 mm of filtered framewise
 # displacement.
-ABCC_XFM <- "_from-orig_to-boldref_mode-image_desc-hmc_xfm.txt"
-ABCC_BOLDREF <- "_desc-hmc_boldref.nii.gz"
 ABCC_XCPD <- "abcc-xcp_d_v0.13.0"
 
 # Folders only: fMRIPrep's reports are beside them.
@@ -347,66 +433,21 @@ abcc_motion <- function(files, root) {
     dplyr::arrange(path)
 }
 
-# The largest share of a session's runs of a task that may lack a file.
-ABCC_MAX_MISSING <- 0.001
-
-# One row per run with transforms, which its reader needs the boldref for. Stops
-# if fMRIPrep's folder looks incomplete, because the runs it lacks would drop out
-# of the survey unnoticed: transforms without a boldref, or runs that XCP-D
-# processed (xcpd, a manifest) without transforms.
+# One row per run with transforms. xcpd is a manifest of the runs that XCP-D
+# processed.
 abcc_transforms <- function(files, root, xcpd) {
-  runs <- abcc_motion(files[endsWith(files, ABCC_XFM)], root) |>
-    dplyr::mutate(
-      boldref = stringr::str_replace(
-        path,
-        stringr::fixed(ABCC_XFM),
-        ABCC_BOLDREF
+  abcc_motion(files[endsWith(files, HMC_XFM)], root) |>
+    with_boldrefs(
+      there = \(x) x %in% files,
+      expected = xcpd,
+      expected_runs = "runs that XCP-D processed",
+      root = root,
+      remedy = paste0(
+        "Once it is complete, have it listed again before the next run: ",
+        "targets::tar_invalidate(",
+        "c(abcc_subject_list_fmriprep, abcc_files_fmriprep))"
       )
     )
-  lacks <- dplyr::bind_rows(
-    boldref = dplyr::mutate(runs, lacking = !boldref %in% files),
-    transforms = xcpd |>
-      dplyr::left_join(
-        dplyr::transmute(runs, sub, ses, task, run, lacking = FALSE),
-        by = INDEX$bids
-      ) |>
-      dplyr::mutate(lacking = dplyr::coalesce(lacking, TRUE)),
-    .id = "file"
-  ) |>
-    dplyr::summarise(
-      lacking = sum(lacking),
-      runs = dplyr::n(),
-      .by = c(file, ses, task)
-    ) |>
-    dplyr::filter(lacking > ABCC_MAX_MISSING * runs) |>
-    dplyr::arrange(file, ses, task)
-  if (nrow(lacks) > 0) {
-    stop(
-      root,
-      " looks incomplete:\n",
-      paste0(
-        "- ",
-        lacks$ses,
-        " ",
-        lacks$task,
-        ": ",
-        lacks$lacking,
-        " of ",
-        lacks$runs,
-        dplyr::if_else(
-          lacks$file == "boldref",
-          paste0(" transforms have no *", ABCC_BOLDREF),
-          paste0(" runs that XCP-D processed have no *", ABCC_XFM)
-        ),
-        collapse = "\n"
-      ),
-      "\nOnce it is complete, have it listed again before the next run: ",
-      "targets::tar_invalidate(",
-      "c(abcc_subject_list_fmriprep, abcc_files_fmriprep))",
-      call. = FALSE
-    )
-  }
-  runs
 }
 
 abcc_events <- function(manifest, root) {
@@ -415,7 +456,7 @@ abcc_events <- function(manifest, root) {
     dplyr::mutate(
       src = file.path(
         "rawdata",
-        stringr::str_replace(src, stringr::fixed(ABCC_XFM), "_events.tsv")
+        stringr::str_replace(src, stringr::fixed(HMC_XFM), "_events.tsv")
       ),
       path = file.path(root, src),
       boldref = NULL
@@ -424,7 +465,10 @@ abcc_events <- function(manifest, root) {
 
 # Batches ---------------------------------------------------------------------
 
-assign_batches <- function(manifest, size) {
+# check (the result of check_motion()) is passed only so that no run is read
+# before the dataset's motion has passed it.
+assign_batches <- function(manifest, size, check = NULL) {
+  force(check)
   manifest |>
     dplyr::mutate(batch = (dplyr::row_number() - 1L) %/% size) |>
     dplyr::group_by(batch) |>

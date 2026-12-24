@@ -32,15 +32,18 @@ Each dataset's runs are read in batches. The batches' outputs and the tables mad
 | `hcpa_scans`, `hcpd_scans` | each HCPA and HCPD run's order among the participant's runs of the task, from the session reports |
 | `spacetop_participants` | SpaceTop's `participants.tsv`, downloaded from OpenNeuro ([ds005256, version 1.1.0](https://openneuro.org/datasets/ds005256/versions/1.1.0)) |
 
-ABCD's motion comes from the head-motion transforms in the ABCC's fMRIPrep derivatives: each run's `*_desc-hmc_xfm.txt`, and the `*_desc-hmc_boldref.nii.gz` that they are relative to (`python/survey_ingest/transforms.py`). XCP-D's motion files are not used, because XCP-D writes nothing for a run with less than 240 s of low motion, so they leave out the runs with the most motion. The parameters are MCFLIRT's, as fMRIPrep computes them from version 25.2.7, and are filtered with the bands and the padding of the ABCC's XCP-D.
+SpaceTop's and ABCD's motion comes from fMRIPrep's head-motion transforms: each run's `*_desc-hmc_xfm.txt`, and the `*_desc-hmc_boldref.nii.gz` that they are relative to (`python/survey_ingest/transforms.py`). The parameters are MCFLIRT's, as fMRIPrep computes them from version 25.2.7. Both datasets were processed with version 25.1.4, which computes them from the transposed rotations. The files with that version's parameters are used only to check the transforms:
+
+- SpaceTop's confounds.
+- The motion files of the ABCC's XCP-D, which also leave out the runs with the most motion: XCP-D writes nothing for a run with less than 240 s of low motion. ABCD's parameters are filtered with this XCP-D's bands and padding.
 
 Two steps guard against runs dropping out, or being misread, without notice:
 
-- `manifest_abcc` stops if fMRIPrep's folder looks incomplete: if more than 0.1% of the transforms in a session and task have no boldref, or more than 0.1% of the runs that XCP-D processed have no transforms.
-- `abcc_motion_check` recomputes the motion of 25 runs per session and task as the ABCC's fMRIPrep (25.1.4) did, and stops unless it matches XCP-D's motion files to 0.001 mm. Its message, or `targets::tar_read(abcc_motion_check)`, shows the largest differences. Nothing is made from ABCD's motion until it passes. To run it alone, for instance after copying fMRIPrep's folder:
+- `manifest_spacetop` and `manifest_abcc` stop if the dataset's folder looks incomplete: if more than 0.1% of the transforms in a session and task have no boldref, or more than 0.1% of the runs with confounds (SpaceTop) or XCP-D motion files (ABCC) have no transforms.
+- `spacetop_motion_check` and `abcc_motion_check` recompute the motion of 25 runs per session and task as fMRIPrep 25.1.4 did, and stop unless it matches those files to 0.001 mm. Their messages, or for instance `targets::tar_read(spacetop_motion_check)`, show the largest differences. None of a dataset's motion is read for the survey until its check passes. To run a check alone, for instance after copying or downloading the transforms:
 
   ```bash
-  SURVEY_TARGETS=abcc_motion_check sbatch --mem=2200M run.sbatch
+  SURVEY_TARGETS=spacetop_motion_check sbatch --mem=2200M run.sbatch
   ```
 
 The other tables are read where they are on JHPCE, tracked as files: `abcc_phenotype` (the 21 ABCC phenotype tables that the pipeline reads, of the many in `rawdata/phenotype/`), `hcpa_ndar_subject`, `hcpa_vitals`, `hcpd_ndar_subject` and `hcpd_vitals` (NDA's demographics and vitals tables), and `hcpya_unrestricted` and `hcpya_restricted` (HCPYA's ConnectomeDB downloads).
@@ -54,6 +57,12 @@ Listing folders on DCS storage takes minutes to hours, so the file lists come fr
 ```r
 targets::tar_invalidate(hcpya_sessions)
 targets::tar_invalidate(c(abcc_subject_list_fmriprep, abcc_files_fmriprep))
+```
+
+SpaceTop's index also lists the files that were not downloaded. To download its transforms and boldrefs:
+
+```bash
+git -C <SpaceTop's folder> annex get --include='*_desc-hmc_*'
 ```
 
 #### Testing the ingest locally

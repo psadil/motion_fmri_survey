@@ -20,10 +20,7 @@ ABCC_BANDS <- tibble::tibble(
   upper_bpm = c(25.726, 25, 24, 24)
 )
 
-# check (abcc_motion_check) is passed only so that nothing is made from motion
-# that has not passed it.
-read_abcc_sources <- function(runs, check) {
-  force(check)
+read_abcc_sources <- function(runs) {
   arrow::read_parquet(runs, col_select = c("src", "status")) |>
     dplyr::filter(status == "ok") |>
     dplyr::pull(src) |>

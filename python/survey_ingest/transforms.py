@@ -1,11 +1,11 @@
 """Head motion from fMRIPrep's head-motion transforms.
 
-ABCC releases each run's *_desc-hmc_xfm.txt (one ITK affine per volume) and
-*_desc-hmc_boldref.nii.gz (the image they are relative to), but not the confounds
-that fMRIPrep computed from the two. parameters() are MCFLIRT's, which fMRIPrep
-also gives from version 25.2.7. The ABCC's fMRIPrep (25.1.4) computed them from the
+fMRIPrep computes a run's motion parameters from its *_desc-hmc_xfm.txt (one ITK
+affine per volume) and *_desc-hmc_boldref.nii.gz (the image they are relative to).
+parameters() are MCFLIRT's, which fMRIPrep also gives from version 25.2.7. The
+version that processed SpaceTop and the ABCC (25.1.4) computed them from the
 transposed rotations instead, as parameters_25_1() does for the comparison with
-XCP-D's motion files (check.py).
+those datasets' motion files (check.py). ABCC does not release its confounds.
 """
 
 from typing import NamedTuple
