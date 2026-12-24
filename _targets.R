@@ -34,7 +34,7 @@ targets::tar_option_set(
 # ("before") or in the filtered parameters and spectra ("after").
 read_values <- tibble::tibble(
   dataset = c("hcpa", "hcpd", "hcpya", "spacetop", "abcc"),
-  reader = c("hcp", "hcp", "hcp", "fmriprep", "xcpd"),
+  reader = c("hcp", "hcp", "hcp", "fmriprep", "transforms"),
   index = list(
     quote(INDEX$hcp),
     quote(INDEX$hcp),
@@ -44,7 +44,7 @@ read_values <- tibble::tibble(
   ),
   tr = c(TR$hcpa, TR$hcpd, TR$hcpya, TR$spacetop, TR$abcc),
   fill_null = c("none", "before", "before", "after", "none"),
-  batch_size = c(250L, 250L, 250L, 100L, 1000L),
+  batch_size = c(250L, 250L, 250L, 100L, 500L),
   manifest = rlang::syms(paste0("manifest_", dataset))
 )
 
@@ -55,6 +55,17 @@ notch_values <- read_values |>
     peak_col = dplyr::if_else(dataset == "hcpya", "trans_x", "trans_y"),
     raw = rlang::syms(paste0("raw_", dataset))
   )
+
+# ABCC's derivatives: fMRIPrep's transforms, which motion is computed from, and
+# XCP-D's motion files, which it is checked against.
+abcc_values <- tibble::tibble(
+  derivatives = c("fmriprep", "xcpd"),
+  dir = list(
+    quote(ROOTS$abcc_fmriprep),
+    quote(file.path(ROOTS$abcc, ABCC_XCPD))
+  ),
+  suffixes = list(quote(c(ABCC_XFM, ABCC_BOLDREF)), "_motion.tsv")
+)
 
 event_values <- tibble::tibble(
   dataset = c("hcpa", "hcpd", "hcpya", "abcc"),
@@ -153,25 +164,34 @@ ingest_targets <- tar_option_with(
       spacetop_motion(spacetop_confounds, ROOTS$spacetop),
       deployment = "main"
     ),
-    tar_target(
-      abcc_subject_list,
-      abcc_subjects(ROOTS$abcc),
-      deployment = "main"
+    tar_map(
+      values = abcc_values,
+      names = "derivatives",
+      tar_target(abcc_subject_list, abcc_subjects(dir), deployment = "main"),
+      tar_target(
+        abcc_subject_chunks,
+        chunk(abcc_subject_list, 100),
+        iteration = "list",
+        deployment = "main"
+      ),
+      tar_target(
+        abcc_files,
+        list_abcc_files(dir, abcc_subject_chunks, suffixes),
+        pattern = map(abcc_subject_chunks)
+      )
     ),
     tar_target(
-      abcc_subject_chunks,
-      chunk(abcc_subject_list, 100),
-      iteration = "list",
+      manifest_abcc_xcpd,
+      abcc_motion(abcc_files_xcpd, ROOTS$abcc),
       deployment = "main"
-    ),
-    tar_target(
-      abcc_files,
-      list_abcc_runs(ROOTS$abcc, abcc_subject_chunks),
-      pattern = map(abcc_subject_chunks)
     ),
     tar_target(
       manifest_abcc,
-      abcc_motion(abcc_files, ROOTS$abcc),
+      abcc_transforms(
+        abcc_files_fmriprep,
+        ROOTS$abcc_fmriprep,
+        manifest_abcc_xcpd
+      ),
       deployment = "main"
     ),
     tar_target(
@@ -245,9 +265,32 @@ ingest_targets <- tar_option_with(
         deployment = "main"
       )
     ),
+
+    # The same for ABCC, with the bands and the filter of its XCP-D.
+    tar_target(
+      notch_abcc,
+      abcc_notch_file(ABCC_BANDS),
+      format = stored_file,
+      deployment = "main"
+    ),
+    tar_target(
+      notched_abcc,
+      notch_batch(
+        raw_abcc,
+        notch_abcc,
+        INDEX$bids,
+        TR$abcc,
+        "none",
+        survey_py_env,
+        band_by = "ses",
+        band_stop = "xcpd"
+      ),
+      pattern = map(raw_abcc),
+      format = stored_file
+    ),
     tar_target(
       motion_abcc,
-      combine_parts(raw_abcc, survey_py_env),
+      combine_parts(notched_abcc, survey_py_env),
       format = stored_file,
       deployment = "main"
     ),
@@ -256,6 +299,16 @@ ingest_targets <- tar_option_with(
       runs_file(manifest_abcc, motion_abcc, INDEX$bids, survey_py_env),
       format = stored_file,
       deployment = "main"
+    ),
+    tar_target(
+      abcc_motion_check,
+      check_abcc_motion(
+        manifest_abcc,
+        manifest_abcc_xcpd,
+        notch_abcc,
+        TR$abcc,
+        survey_py_env
+      )
     ),
 
     # Events.
@@ -429,7 +482,11 @@ list(
   ),
   tar_target(hcpa_exclusion, get_hcp_ls_exclusion_by_other(hcpa_exclusion_src)),
   tar_target(hcpd, get_hcp(motion_hcpd, hcpd_exclusion, scans = hcpd_scans)),
-  tar_target(abcd_source, read_abcc_sources(runs_abcc), format = "qs"),
+  tar_target(
+    abcd_source,
+    read_abcc_sources(runs_abcc, abcc_motion_check),
+    format = "qs"
+  ),
   tar_target(
     abcd_exclusion,
     get_abcd_exclusion_demographics(abcd_source, abcd_demographics)
@@ -1012,7 +1069,7 @@ list(
       tar_target(abcc_rest_runs, get_abcc_rest_runs(by_run, abcc_children)),
       tar_target(
         abcc_fc_runs,
-        make_abcc_fc_runs(manifest_abcc, abcc_rest_runs)
+        make_abcc_fc_runs(manifest_abcc_xcpd, abcc_rest_runs)
       ),
       tar_target(
         abcc_fc_chunks,

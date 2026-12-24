@@ -12,7 +12,11 @@ ROOTS <- list(
     "SURVEY_ROOT_SPACETOP",
     "/dcs07/smart/data/SpatialTopology/ds005256-fmriprep"
   ),
-  abcc = survey_setting("SURVEY_ROOT_ABCC", "/dcs04/smart/data/abcc-4-0-0")
+  abcc = survey_setting("SURVEY_ROOT_ABCC", "/dcs04/smart/data/abcc-4-0-0"),
+  abcc_fmriprep = survey_setting(
+    "SURVEY_ROOT_ABCC_FMRIPREP",
+    "/dcs04/smart/data/abcd/derivatives/abcc-fmriprep_v25.1.4"
+  )
 )
 
 # HCPYA's open-access table is kept with the restricted one.

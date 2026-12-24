@@ -22,9 +22,8 @@ Each dataset's runs are read in batches. The batches' outputs and the tables mad
 
 | Target | Contents |
 | --- | --- |
-| `motion_<ds>` (hcpa, hcpd, hcpya, spacetop) | motion parameters, rmsd, notch-filtered parameters, framewise displacement (raw and filtered), one row per frame |
-| `motion_abcc` | XCP-D's motion files, which already include framewise displacement and filtered parameters |
-| `notch_<ds>` | the notch filter's band for each task, as applied |
+| `motion_<ds>` (and abcc) | motion parameters, rmsd, notch-filtered parameters, framewise displacement (raw and filtered), one row per frame |
+| `notch_<ds>` (and abcc) | the notch filter's band for each task (ABCC: for each session), as applied |
 | `runs_<ds>` (and abcc) | one row per run in the file list: rows read, status `ok` or `missing` |
 | `spectrum_<ds>` (and abcc) | multitaper spectrum of each motion parameter of each run |
 | `events_hcpa`, `events_hcpd`, `events_hcpya` | HCP EV files, one row per line |
@@ -33,16 +32,28 @@ Each dataset's runs are read in batches. The batches' outputs and the tables mad
 | `hcpa_scans`, `hcpd_scans` | each HCPA and HCPD run's order among the participant's runs of the task, from the session reports |
 | `spacetop_participants` | SpaceTop's `participants.tsv`, downloaded from OpenNeuro ([ds005256, version 1.1.0](https://openneuro.org/datasets/ds005256/versions/1.1.0)) |
 
+ABCD's motion comes from the head-motion transforms in the ABCC's fMRIPrep derivatives: each run's `*_desc-hmc_xfm.txt`, and the `*_desc-hmc_boldref.nii.gz` that they are relative to (`python/survey_ingest/transforms.py`). XCP-D's motion files are not used, because XCP-D writes nothing for a run with less than 240 s of low motion, so they leave out the runs with the most motion. The parameters are MCFLIRT's, as fMRIPrep computes them from version 25.2.7, and are filtered with the bands and the padding of the ABCC's XCP-D.
+
+Two steps guard against runs dropping out, or being misread, without notice:
+
+- `manifest_abcc` stops if fMRIPrep's folder looks incomplete: if more than 0.1% of the transforms in a session and task have no boldref, or more than 0.1% of the runs that XCP-D processed have no transforms.
+- `abcc_motion_check` recomputes the motion of 25 runs per session and task as the ABCC's fMRIPrep (25.1.4) did, and stops unless it matches XCP-D's motion files to 0.001 mm. Its message, or `targets::tar_read(abcc_motion_check)`, shows the largest differences. Nothing is made from ABCD's motion until it passes. To run it alone, for instance after copying fMRIPrep's folder:
+
+  ```bash
+  SURVEY_TARGETS=abcc_motion_check sbatch --mem=2200M run.sbatch
+  ```
+
 The other tables are read where they are on JHPCE, tracked as files: `abcc_phenotype` (the 21 ABCC phenotype tables that the pipeline reads, of the many in `rawdata/phenotype/`), `hcpa_ndar_subject`, `hcpa_vitals`, `hcpd_ndar_subject` and `hcpd_vitals` (NDA's demographics and vitals tables), and `hcpya_unrestricted` and `hcpya_restricted` (HCPYA's ConnectomeDB downloads).
 
 Where none of the datasets' folders exists, the ingest's targets keep their stored values instead of running again (`ingest_cue()`, `R/ingest_config.R`).
 
 #### File lists
 
-Listing folders on DCS storage takes minutes to hours, so the file lists come from files that ship with each dataset: NDA's `package_file_metadata.txt.gz` (HCPA, HCPD, which also lists their session reports), the session summary CSVs (HCPYA) and the datalad index (SpaceTop, rebuilt whenever its commit changes). ABCC ships none and is listed once. The lists are not checked against the disk again; a listed file that is missing is skipped and marked `missing` in the runs table. After a dataset changes, rebuild its list, for example:
+Listing folders on DCS storage takes minutes to hours, so the file lists come from files that ship with each dataset: NDA's `package_file_metadata.txt.gz` (HCPA, HCPD, which also lists their session reports), the session summary CSVs (HCPYA) and the datalad index (SpaceTop, rebuilt whenever its commit changes). ABCC ships none, so its fMRIPrep and XCP-D folders are each listed once. The lists are not checked against the disk again; a listed file that is missing is skipped and marked `missing` in the runs table. After a dataset changes, rebuild its list, for example HCPYA's, or that of the ABCC's fMRIPrep folder (its participants and each participant's files):
 
 ```r
-targets::tar_invalidate(c(abcc_subject_list, hcpya_sessions))
+targets::tar_invalidate(hcpya_sessions)
+targets::tar_invalidate(c(abcc_subject_list_fmriprep, abcc_files_fmriprep))
 ```
 
 #### Testing the ingest locally
@@ -51,15 +62,15 @@ The ingest runs on any copy of the folders laid out as on JHPCE, with local work
 
 ```bash
 SURVEY_CONTROLLER=local SURVEY_ROOT_HCPA=... SURVEY_ROOT_HCPD=... SURVEY_ROOT_HCPYA=... \
-  SURVEY_ROOT_SPACETOP=... SURVEY_ROOT_ABCC=... \
+  SURVEY_ROOT_SPACETOP=... SURVEY_ROOT_ABCC=... SURVEY_ROOT_ABCC_FMRIPREP=... \
   pixi run Rscript -e 'targets::tar_make(names = c(motion_hcpa, spectrum_hcpa), store = "/tmp/store")'
 ```
 
 ### Running on JHPCE
 
-One SLURM job (`run.sbatch`) runs targets' main process, which builds most targets itself. crew.cluster submits workers as further SLURM jobs (`R/cluster.R`) for four kinds of targets: the ingest's batches and the listing of ABCC; the MAC chain (`mac_prep`, `mac0`); the prediction models (`fc`, `gram`, `lrr`, `permutation_runs` and their motion-adjusted copies); and two targets too large or too slow for the main process (`abcd_spectrum`, which takes about 50 GB, with the four figures made from it, and `icc`).
+One SLURM job (`run.sbatch`) runs targets' main process, which builds most targets itself. crew.cluster submits workers as further SLURM jobs (`R/cluster.R`) for four kinds of targets: the ingest's batches and the listing of ABCC; the MAC chain (`mac_prep`, `mac0`); the prediction models (`fc`, `gram`, `lrr`, `permutation_runs` and their motion-adjusted copies); and two targets too large or too slow for the main process (`abcd_spectrum`, which takes about 60 GB, with the four figures made from it, and `icc`).
 
-1. Clone this repository on JHPCE. The targets store takes about 80 GB. The connectivity adds about 20 GB in `data/fc`. Install the environment exactly as locked, and TinyTeX:
+1. Clone this repository on JHPCE. The targets store takes about 100 GB. The connectivity adds about 20 GB in `data/fc`. Install the environment exactly as locked, and TinyTeX:
 
    ```bash
    pixi self-update --version 0.87.0
@@ -82,7 +93,7 @@ One SLURM job (`run.sbatch`) runs targets' main process, which builds most targe
 
    Worker jobs are named `crew-worker-ingest-…`, `crew-worker-mac-…`, `crew-worker-models-…` and `crew-worker-large-…`; the pilot runs all but the MAC workers. Judge each kind by its workers with minutes of CPU time (`TotalCPU`): a worker that gets no task stops after 5 idle minutes, having used only its baseline of about 0.4 GB. A job whose MaxRSS is far below its request asks for too much: lower the workers' requests with `SURVEY_INGEST_MEMORY`, `SURVEY_MAC_MEMORY`, `SURVEY_MODELS_MEMORY` and `SURVEY_LARGE_MEMORY` (below). Jobs named `…_backup-…` reran a task whose worker was stopped, for instance for exceeding its memory.
 
-   The pilot also builds `datasets`, where the main job's memory peaks. The main job asks for 166G, 1.3 times the 128G with which the first pilot (December 2026) built `datasets`: it used 127 GB of the 128G without being stopped. A MaxRSS (`survey-manuscript`) equal to the request means the job ran at its limit. If it is well below 128 GB, set `#SBATCH --mem` in `run.sbatch` to about 1.3 times it.
+   The pilot also builds `datasets`, where the main job's memory peaks. The main job asks for 194G, 1.3 times an estimated 149 GB: the first pilot (December 2026) built `datasets` within 128 GB, and the ABCD runs without XCP-D files add 16% to its rows. A MaxRSS (`survey-manuscript`) equal to the request means the job ran at its limit. If it is well below 149 GB, set `#SBATCH --mem` in `run.sbatch` to about 1.3 times it.
 
 3. Run everything:
 
@@ -124,7 +135,7 @@ Settings are environment variables, read when the pipeline starts (`R/cluster.R`
 | `SURVEY_INGEST_WORKERS`, `SURVEY_INGEST_MEMORY` | 50, 1.1 | ingest workers, and the memory each requests (GB) |
 | `SURVEY_MAC_WORKERS`, `SURVEY_MAC_MEMORY` | 25, 0.8 | MAC workers, and the memory each requests (GB) |
 | `SURVEY_MODELS_WORKERS`, `SURVEY_MODELS_MEMORY` | 50, 1.6 | model workers, and the memory each requests (GB) |
-| `SURVEY_LARGE_WORKERS`, `SURVEY_LARGE_MEMORY` | 1, 64 | the worker for ABCD's spectra and `icc`, and its memory (GB) |
+| `SURVEY_LARGE_WORKERS`, `SURVEY_LARGE_MEMORY` | 1, 75 | the worker for ABCD's spectra and `icc`, and its memory (GB) |
 | `SURVEY_ABCC` | `off` | `on` puts the ABCD motion-groups experiment (`R/abcc_models.R`) in the pipeline |
 | `SURVEY_ABCC_PILOT`, `SURVEY_ABCC_PERMUTATIONS` | 0, 1000 | the experiment's number of children, drawn at random (0 for all of them), and of permutations |
 | `SURVEY_ABCC_WORKERS`, `SURVEY_ABCC_MEMORY` | 50, 3.3 | the experiment's workers, and the memory each requests (GB) |
@@ -133,6 +144,7 @@ Settings are environment variables, read when the pipeline starts (`R/cluster.R`
 | `SURVEY_LOGS` | `logs` | the workers' logs |
 | `SURVEY_LOCAL_WORKERS` | 4 | local ingest, MAC and model workers (one large worker) |
 | `SURVEY_ROOT_HCPA`, `_HCPD`, `_HCPYA`, `_SPACETOP`, `_ABCC` | the JHPCE folders | where each dataset is; `fc` reads `HCP1200` in `SURVEY_ROOT_HCPYA` |
+| `SURVEY_ROOT_ABCC_FMRIPREP` | `/dcs04/smart/data/abcd/derivatives/abcc-fmriprep_v25.1.4` | the ABCC's fMRIPrep derivatives, which are not in `SURVEY_ROOT_ABCC` |
 | `SURVEY_ROOT_HCPYA_TABLES` | `/dcs07/smart/data/human-connectome-project-restricted` | the folder with HCPYA's open-access and restricted tables |
 | `SURVEY_TR_HCP_LIFESPAN` | `0.8` | TR of HCPA and HCPD; `0.72` reproduces the legacy files |
 

@@ -2,7 +2,7 @@
 #SBATCH --job-name=survey-manuscript
 #SBATCH --partition=shared
 #SBATCH --constraint=intel
-#SBATCH --mem=166G
+#SBATCH --mem=194G
 #SBATCH --cpus-per-task=2
 #SBATCH --time=3-00:00:00
 #SBATCH --output=logs/main-%j.out
@@ -10,7 +10,7 @@
 
 # The pipeline on JHPCE (README.md, "Running on JHPCE"). Code can fail with
 # "Illegal instruction" on non-Intel nodes. The main process peaks while it
-# builds datasets, which needed up to 128 GB; --mem is 1.3 times that.
+# builds datasets, at an estimated 149 GB; --mem is 1.3 times that.
 
 set -euo pipefail
 

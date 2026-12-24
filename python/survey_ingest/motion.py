@@ -2,8 +2,9 @@
 filter the motion parameters, and compute framewise displacement.
 
 The filter's steps use the pymrimisc.motion functions and parameters of
-data/motion/gather.py, which processed UKB. Only notch_cutoffs() needs every
-run; the other steps work on batches.
+data/motion/gather.py, which processed UKB, except for ABCC, whose bands are given
+and whose filter pads runs as XCP-D does. Only notch_cutoffs() needs every run; the
+other steps work on batches.
 """
 
 from pathlib import Path
@@ -12,29 +13,14 @@ import numpy as np
 import pandas as pd
 import polars as pl
 from pymrimisc import motion
+from scipy import signal
 
-from .io import as_frame, as_list, entities, write_parquet
+from . import transforms
+from .io import as_frame, as_list, entities, files, write_parquet
 
 PARAMS = ["trans_x", "trans_y", "trans_z", "rot_x", "rot_y", "rot_z"]
 FILTERED = [f"{p}_filtered" for p in PARAMS]
 HCP_COLUMNS = [*PARAMS, *(f"{p}_derivative1" for p in PARAMS)]
-XCPD_COLUMNS = [
-    "rot_x",
-    "rot_y",
-    "rot_z",
-    "trans_x",
-    "trans_y",
-    "trans_z",
-    "rot_x_filtered",
-    "rot_y_filtered",
-    "rot_z_filtered",
-    "trans_x_filtered",
-    "trans_y_filtered",
-    "trans_z_filtered",
-    "rmsd",
-    "framewise_displacement",
-    "framewise_displacement_filtered",
-]
 PEAK_LOWER = 0.1
 PEAK_UPPER = 0.6
 
@@ -72,55 +58,52 @@ def _read_fmriprep(path: str) -> pl.DataFrame:
     )
 
 
-def _read_xcpd(path: str) -> pl.DataFrame:
-    """One XCP-D motion.tsv, every column kept: the manuscript uses XCP-D's own
-    framewise displacement for ABCC."""
-    d = pl.read_csv(
-        path,
-        separator="\t",
-        schema_overrides={c: pl.Float64 for c in XCPD_COLUMNS},
+def _read_transforms(path: str, boldref: str) -> pl.DataFrame:
+    """One run's fMRIPrep head-motion transforms (ABCC)."""
+    ref = transforms.read_reference(boldref)
+    fsl = transforms.to_fsl(transforms.read_transforms(path), ref)
+    return (
+        pl.DataFrame(transforms.parameters(fsl, ref), schema=PARAMS, orient="row")
+        .with_columns(rmsd=pl.Series(transforms.rmsd(fsl, ref)).fill_nan(None))
+        .with_row_index("t")
     )
-    if d.columns != XCPD_COLUMNS:
-        msg = f"Unexpected columns in {path}: {d.columns}"
-        raise ValueError(msg)
-    return d.with_row_index("t")
 
 
-READERS = {"hcp": _read_hcp, "fmriprep": _read_fmriprep, "xcpd": _read_xcpd}
-COLUMNS = {
-    "hcp": [*PARAMS, "rmsd"],
-    "fmriprep": [*PARAMS, "rmsd"],
-    "xcpd": XCPD_COLUMNS,
+READERS = {
+    "hcp": _read_hcp,
+    "fmriprep": _read_fmriprep,
+    "transforms": _read_transforms,
 }
+COLUMNS = [*PARAMS, "rmsd"]
 
 
 def read_runs(reader: str, manifest: dict, out: str) -> None:
     """Read the runs of a batch into one parquet file.
 
-    manifest: one entry per run: its entities (sub, ses, ...) and path, the
-    file to read. A run whose file is missing is left out (runs_table() then
-    marks it missing); any other error stops the batch.
+    manifest: one entry per run: its entities (sub, ses, ...) and the files to
+    read (path and, for transforms, boldref). A run with a missing file is left
+    out (runs_table() then marks it missing); any other error stops the batch.
     """
     runs = as_frame(manifest)
     keys = entities(runs)
-    columns = COLUMNS[reader]
+    paths = files(runs)
     frames = []
     for row in runs.iter_rows(named=True):
         try:
-            d = READERS[reader](row["path"])
+            d = READERS[reader](*(row[p] for p in paths))
         except FileNotFoundError:
             continue
         frames.append(
             d.select(
                 *(pl.lit(row[k], dtype=runs.schema[k]).alias(k) for k in keys),
                 pl.col("t"),
-                *(pl.col(c).cast(pl.Float64) for c in columns),
+                *(pl.col(c).cast(pl.Float64) for c in COLUMNS),
             )
         )
     schema = {
         **{k: runs.schema[k] for k in keys},
         "t": pl.UInt32,
-        **{c: pl.Float64 for c in columns},
+        **{c: pl.Float64 for c in COLUMNS},
     }
     write_parquet(pl.concat(frames) if frames else pl.DataFrame(schema=schema), out)
 
@@ -191,44 +174,72 @@ def notch_cutoffs(peaks, out: str, peak_col: str, col_for_peak, tr: float) -> No
     )
 
 
-def _fd(run: pl.DataFrame) -> pl.Series:
+def fd(run: pl.DataFrame) -> pl.Series:
+    """Framewise displacement from the parameters in run, 0 at the first frame."""
     return motion.add_fd(run)["framewise_displacement"]
 
 
+def _band_stop_xcpd(series: pl.Series, tr: float, bw: float, w0: float) -> pl.Series:
+    """motion.filter_band_stop() with XCP-D's padding: the run's first and last
+    values, each repeated over the run's length."""
+    b, a = signal.iirnotch(w0=w0, Q=w0 / bw, fs=1 / tr)
+    x = series.to_numpy()
+    return pl.Series(signal.filtfilt(b, a, x, padtype="constant", padlen=len(x) - 1))
+
+
+BAND_STOPS = {"pymrimisc": motion.filter_band_stop, "xcpd": _band_stop_xcpd}
+
+
+def notch(
+    run: pl.DataFrame, bands: pl.DataFrame, by: list[str], tr: float, band_stop: str
+) -> pl.DataFrame:
+    """A run's motion parameters, filtered with the band for its level of by."""
+    band = bands.join(run.select(by).head(1), on=by, how="semi")
+    if band.is_empty():
+        raise ValueError(f"No notch band for {run.select(by).row(0, named=True)}")
+    b = band.to_dicts()[0]
+    w0 = (b["upper"] + b["lower"]) / 2
+    bw = b["upper"] - b["lower"]
+    f = BAND_STOPS[band_stop]
+    return run.select("t", *(f(run[p], tr=tr, w0=w0, bw=bw).alias(p) for p in PARAMS))
+
+
 def notch_runs(
-    raw: str, cutoffs: str, out: str, index, col_for_peak, tr: float, fill_null: str
+    raw: str,
+    cutoffs: str,
+    out: str,
+    index,
+    col_for_band,
+    tr: float,
+    fill_null: str,
+    band_stop: str,
 ) -> None:
     """Notch filter each motion parameter of each run (rmsd excepted), then
-    add framewise displacement from the raw and the filtered parameters."""
+    add framewise displacement from the raw and the filtered parameters.
+
+    cutoffs has a band for each level of col_for_band; band_stop names the
+    filter, one of BAND_STOPS.
+    """
     index = as_list(index)
-    col_for_peak = as_list(col_for_peak)
+    col_for_band = as_list(col_for_band)
     d = _load(raw, fill_null)
+    keys = [c for c in d.columns if c not in ("t", *COLUMNS)]
     bands = pl.read_parquet(cutoffs)
     runs = []
     for _, group in d.group_by(index, maintain_order=True):
         run = group.sort("t")
-        band = bands.join(run.select(col_for_peak).head(1), on=col_for_peak, how="semi")
-        b = band.to_dicts()[0]
-        w0 = (b["upper"] + b["lower"]) / 2
-        bw = b["upper"] - b["lower"]
-        filtered = run.select(
-            "t",
-            *(
-                motion.filter_band_stop(run[p], tr=tr, w0=w0, bw=bw).alias(p)
-                for p in PARAMS
-            ),
-        )
+        filtered = notch(run, bands, col_for_band, tr, band_stop)
         runs.append(
-            run.select(*index, "t", *PARAMS, "rmsd").with_columns(
+            run.select(*keys, "t", *COLUMNS).with_columns(
                 *(filtered[p].alias(f) for p, f in zip(PARAMS, FILTERED)),
-                framewise_displacement=_fd(run),
-                framewise_displacement_filtered=_fd(filtered),
+                framewise_displacement=fd(run),
+                framewise_displacement_filtered=fd(filtered),
             )
         )
     schema = {
-        **{c: d.schema[c] for c in index},
+        **{c: d.schema[c] for c in keys},
         "t": pl.UInt32,
-        **{c: pl.Float64 for c in [*PARAMS, "rmsd", *FILTERED]},
+        **{c: pl.Float64 for c in [*COLUMNS, *FILTERED]},
         "framewise_displacement": pl.Float64,
         "framewise_displacement_filtered": pl.Float64,
     }

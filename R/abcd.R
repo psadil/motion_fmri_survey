@@ -11,16 +11,19 @@ get_abcd_entities <- function(abcd_source) {
 }
 
 # The bands (breaths per minute) of the ABCD Community Collection's notch
-# filter, one per session, which its motion files do not record. Filtering a
-# run's raw parameters with them reproduces its filtered ones in all but 11 of
-# 206,071 runs.
+# filter, one per session, which ABCD's motion is filtered with. XCP-D's motion
+# files do not record them, but filtering a run's raw parameters with them gives
+# the file's filtered ones in all but 11 of 206,071 runs.
 ABCC_BANDS <- tibble::tibble(
   ses = c("Baseline", "Year2", "Year4", "Year6"),
   lower_bpm = c(18.582, 15, 14.4, 14.4),
   upper_bpm = c(25.726, 25, 24, 24)
 )
 
-read_abcc_sources <- function(runs) {
+# check (abcc_motion_check) is passed only so that nothing is made from motion
+# that has not passed it.
+read_abcc_sources <- function(runs, check) {
+  force(check)
   arrow::read_parquet(runs, col_select = c("src", "status")) |>
     dplyr::filter(status == "ok") |>
     dplyr::pull(src) |>

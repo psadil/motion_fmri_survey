@@ -58,18 +58,92 @@ notch_file <- function(peaks, peak_col, tr, py_env) {
   out
 }
 
-notch_batch <- function(raw, notch, index, tr, fill_null, py_env) {
+# Each run is filtered with notch's band for its level of band_by. band_stop is
+# one of the filters in python/survey_ingest/motion.py (BAND_STOPS).
+notch_batch <- function(
+  raw,
+  notch,
+  index,
+  tr,
+  fill_null,
+  py_env,
+  band_by = "task",
+  band_stop = "pymrimisc"
+) {
   out <- stored_path()
   survey_ingest()$motion$notch_runs(
     raw,
     notch,
     out,
     index,
-    "task",
+    band_by,
     tr,
-    fill_null
+    fill_null,
+    band_stop
   )
   out
+}
+
+# The ABCC's bands, in the form of notch_file()'s.
+abcc_notch_file <- function(bands) {
+  bands |>
+    dplyr::transmute(ses, lower = lower_bpm / 60, upper = upper_bpm / 60) |>
+    write_parquet_atomic(stored_path())
+}
+
+ABCC_CHECK_RUNS <- 25L
+ABCC_CHECK_TOLERANCE <- 0.001
+ABCC_CHECK_AGREE <- 0.99
+
+# Compares motion computed from the transforms with XCP-D's, in ABCC_CHECK_RUNS
+# runs of each session and task (python/survey_ingest/check.py). Stops unless
+# rmsd and framewise displacement (raw and filtered) are within
+# ABCC_CHECK_TOLERANCE mm at every volume, in ABCC_CHECK_AGREE of the runs.
+check_abcc_motion <- function(manifest, xcpd, notch, tr, py_env) {
+  both <- manifest |>
+    dplyr::inner_join(
+      dplyr::select(xcpd, dplyr::all_of(INDEX$bids), xcpd = path),
+      by = INDEX$bids
+    ) |>
+    dplyr::slice_sample(n = ABCC_CHECK_RUNS, by = c(ses, task))
+  if (nrow(both) == 0) {
+    stop("No run has both transforms and an XCP-D motion file.", call. = FALSE)
+  }
+  tmp <- tempfile(fileext = ".parquet")
+  on.exit(unlink(tmp), add = TRUE)
+  survey_ingest()$check$compare_xcpd(as_manifest(both), notch, tmp, "ses", tr)
+  runs <- arrow::read_parquet(tmp) |>
+    dplyr::mutate(
+      agrees = pmax(rmsd, fd, fd_filtered) < ABCC_CHECK_TOLERANCE,
+      agrees = dplyr::coalesce(agrees, FALSE)
+    )
+  result <- runs |>
+    dplyr::summarise(
+      runs = dplyr::n(),
+      agree = sum(agrees),
+      other_length = sum(n_volumes != n_xcpd),
+      dplyr::across(c(rmsd, fd, fd_filtered), \(x) {
+        if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+      }),
+      mean_fd_change = stats::median(mean_fd - mean_fd_xcpd),
+      .by = c(ses, task)
+    ) |>
+    dplyr::arrange(ses, task)
+  if (mean(runs$agrees) < ABCC_CHECK_AGREE) {
+    stop(
+      "The transforms give XCP-D's motion in only ",
+      sum(runs$agrees),
+      " of ",
+      nrow(runs),
+      " runs:\n",
+      paste(
+        utils::capture.output(print(as.data.frame(result), digits = 3)),
+        collapse = "\n"
+      ),
+      call. = FALSE
+    )
+  }
+  result
 }
 
 spectrum_batch <- function(raw, index, tr, fill_null, py_env) {

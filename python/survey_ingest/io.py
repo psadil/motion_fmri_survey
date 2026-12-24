@@ -36,9 +36,17 @@ def as_frame(manifest: dict) -> pl.DataFrame:
     return d.with_columns(pl.col(pl.Int64).cast(pl.Int8))
 
 
+# A manifest's columns of files to read, in the order that readers take them.
+FILES = ["path", "boldref"]
+
+
+def files(manifest: pl.DataFrame) -> list[str]:
+    return [c for c in FILES if c in manifest.columns]
+
+
 def entities(manifest: pl.DataFrame) -> list[str]:
     """Every manifest column except the files to read."""
-    return [c for c in manifest.columns if c not in ("path", "mask")]
+    return [c for c in manifest.columns if c not in FILES]
 
 
 def write_parquet(d: pl.DataFrame, out: str) -> None:

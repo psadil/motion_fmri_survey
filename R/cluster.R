@@ -47,7 +47,7 @@ CLUSTER <- list(
     ),
     large = list(
       workers = as.integer(survey_setting("SURVEY_LARGE_WORKERS", "1")),
-      memory = as.numeric(survey_setting("SURVEY_LARGE_MEMORY", "64"))
+      memory = as.numeric(survey_setting("SURVEY_LARGE_MEMORY", "75"))
     )
   )
 )
@@ -124,7 +124,7 @@ manuscript_controller <- function() {
     controllers <- lapply(kinds, \(kind) {
       crew::crew_controller_local(
         name = kind,
-        # One large worker: its tasks take about 50 GB each.
+        # One large worker: its tasks take about 60 GB each.
         workers = if (kind == "large") 1L else CLUSTER$local_workers,
         seconds_idle = 60,
         garbage_collection = TRUE

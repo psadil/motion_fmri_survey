@@ -299,12 +299,19 @@ spacetop_motion <- function(files, root) {
 
 # ABCC ------------------------------------------------------------------------
 
+# ABCD's motion is computed from fMRIPrep's head-motion transforms, because
+# XCP-D's motion files leave out the runs with the most motion: XCP-D writes
+# nothing for a run with less than 240 s at or below 0.3 mm of filtered framewise
+# displacement.
+ABCC_XFM <- "_from-orig_to-boldref_mode-image_desc-hmc_xfm.txt"
+ABCC_BOLDREF <- "_desc-hmc_boldref.nii.gz"
 ABCC_XCPD <- "abcc-xcp_d_v0.13.0"
 
-abcc_subjects <- function(root) {
-  subjects <- list.files(file.path(root, ABCC_XCPD), pattern = "^sub-")
+# Folders only: fMRIPrep's reports are beside them.
+abcc_subjects <- function(dir) {
+  subjects <- list.files(dir, pattern = "^sub-[[:alnum:]]+$")
   if (length(subjects) == 0) {
-    stop("No subject folders in ", file.path(root, ABCC_XCPD), call. = FALSE)
+    stop("No subject folders in ", dir, call. = FALSE)
   }
   subjects
 }
@@ -313,16 +320,10 @@ chunk <- function(x, n) {
   unname(split(x, cut(seq_along(x), min(n, length(x)), labels = FALSE)))
 }
 
-# Per-run files only: the per-task files concatenate the runs.
-list_abcc_runs <- function(root, subjects) {
-  Sys.glob(file.path(
-    root,
-    ABCC_XCPD,
-    unlist(subjects),
-    "ses-*",
-    "func",
-    "*_run-*_motion.tsv"
-  ))
+# Per-run files only: XCP-D's per-task files concatenate the runs.
+list_abcc_files <- function(dir, subjects, suffixes) {
+  func <- file.path(dir, unlist(subjects), "ses-*", "func")
+  Sys.glob(c(outer(func, paste0("*_run-*", suffixes), file.path)))
 }
 
 ABCC_SES <- c(
@@ -334,10 +335,10 @@ ABCC_SES <- c(
 
 abcc_motion <- function(files, root) {
   src <- substring(files, nchar(root) + 2L)
-  ses <- stringr::str_match(src, "/ses-([^/]+)/")[, 2]
+  ids <- stringr::str_match(basename(src), "^sub-([^_]+)_ses-([^_]+)_")
   tibble::tibble(
-    sub = stringr::str_match(src, "/sub-([^/]+)/")[, 2],
-    ses = dplyr::coalesce(unname(ABCC_SES[ses]), ses),
+    sub = ids[, 2],
+    ses = dplyr::coalesce(unname(ABCC_SES[ids[, 3]]), ids[, 3]),
     task = stringr::str_match(basename(src), "_task-([a-zA-Z]+)_")[, 2],
     run = as.integer(stringr::str_match(basename(src), "_run-(\\d+)_")[, 2]),
     src = src,
@@ -346,14 +347,78 @@ abcc_motion <- function(files, root) {
     dplyr::arrange(path)
 }
 
+# The largest share of a session's runs of a task that may lack a file.
+ABCC_MAX_MISSING <- 0.001
+
+# One row per run with transforms, which its reader needs the boldref for. Stops
+# if fMRIPrep's folder looks incomplete, because the runs it lacks would drop out
+# of the survey unnoticed: transforms without a boldref, or runs that XCP-D
+# processed (xcpd, a manifest) without transforms.
+abcc_transforms <- function(files, root, xcpd) {
+  runs <- abcc_motion(files[endsWith(files, ABCC_XFM)], root) |>
+    dplyr::mutate(
+      boldref = stringr::str_replace(
+        path,
+        stringr::fixed(ABCC_XFM),
+        ABCC_BOLDREF
+      )
+    )
+  lacks <- dplyr::bind_rows(
+    boldref = dplyr::mutate(runs, lacking = !boldref %in% files),
+    transforms = xcpd |>
+      dplyr::left_join(
+        dplyr::transmute(runs, sub, ses, task, run, lacking = FALSE),
+        by = INDEX$bids
+      ) |>
+      dplyr::mutate(lacking = dplyr::coalesce(lacking, TRUE)),
+    .id = "file"
+  ) |>
+    dplyr::summarise(
+      lacking = sum(lacking),
+      runs = dplyr::n(),
+      .by = c(file, ses, task)
+    ) |>
+    dplyr::filter(lacking > ABCC_MAX_MISSING * runs) |>
+    dplyr::arrange(file, ses, task)
+  if (nrow(lacks) > 0) {
+    stop(
+      root,
+      " looks incomplete:\n",
+      paste0(
+        "- ",
+        lacks$ses,
+        " ",
+        lacks$task,
+        ": ",
+        lacks$lacking,
+        " of ",
+        lacks$runs,
+        dplyr::if_else(
+          lacks$file == "boldref",
+          paste0(" transforms have no *", ABCC_BOLDREF),
+          paste0(" runs that XCP-D processed have no *", ABCC_XFM)
+        ),
+        collapse = "\n"
+      ),
+      "\nOnce it is complete, have it listed again before the next run: ",
+      "targets::tar_invalidate(",
+      "c(abcc_subject_list_fmriprep, abcc_files_fmriprep))",
+      call. = FALSE
+    )
+  }
+  runs
+}
+
 abcc_events <- function(manifest, root) {
   manifest |>
     dplyr::filter(task != "rest") |>
     dplyr::mutate(
-      src = src |>
-        stringr::str_replace(stringr::str_c("^", ABCC_XCPD, "/"), "rawdata/") |>
-        stringr::str_replace("_motion\\.tsv$", "_events.tsv"),
-      path = file.path(root, src)
+      src = file.path(
+        "rawdata",
+        stringr::str_replace(src, stringr::fixed(ABCC_XFM), "_events.tsv")
+      ),
+      path = file.path(root, src),
+      boldref = NULL
     )
 }
 
