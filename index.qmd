@@ -298,17 +298,35 @@ The HCPA dataset includes `r dplyr::filter(orig_counts, dataset=="hcpa") |> purr
 
 ### Adolescent Brain Cognitive Development (ABCD)
 
-The ABCD study is an ongoing longitudinal study of more than 10,000 9- to 10-year-old children in the United States through adolescence, with neuroimaging data collected every two years. The dataset was enriched with children who exhibited internalizing and externalizing symptoms. In the release accessed here (7.0), there were `r dplyr::filter(orig_counts, dataset=="abcd") |> purrr::pluck("n")` participants. For a detailed description of recruitment, demographics, and study exclusion rules, see\ [@garavan_recruiting_2018; @barch_demographic_2018; @thompson_structure_2019]. Functional data were acquired with TR=\SI{800}{\milli\second}; for a detailed description of the acquisition, see the report by @casey_adolescent_2018. Our analyses focused on data curated as a part of the ABCD Community Collection\ [@feczko2021adolescent].
+The ABCD study is an ongoing longitudinal study of more than 10,000 9- to 10-year-old children in the United States through adolescence, with neuroimaging data collected every two years. The dataset was enriched with children who exhibited internalizing and externalizing symptoms. In the release accessed here (7.0), there were `r dplyr::filter(orig_counts, dataset=="abcd") |> purrr::pluck("n")` participants. For a detailed description of recruitment, demographics, and study exclusion rules, see\ [@garavan_recruiting_2018; @barch_demographic_2018; @thompson_structure_2019]. Functional data were acquired with TR=\SI{800}{\milli\second}; for a detailed description of the acquisition, see the report by @casey_adolescent_2018. Our analyses focused on data curated as a part of the ABCD Community Collection\ [ABCC, @feczko2021adolescent].
 
 Three tasks were administered: a monetary incentive delay task with jittered trial timing\ [MID @knutson_fmri_2000], a stop-signal task in which response timing is determined by performance\ [SST @logan_spatial_1994], and an emotional N-back task with consistent block timing\ [EN-back @barch_function_2013]. Resting-state fMRI comprised four runs of \SI{5}{\minute} each; participants were instructed to fixate on a crosshair with eyes open.
 
 As a part of our analyses of the ABCD dataset, we categorized ABCD participants as exhibiting externalizing, internalizing, or attention problems. These categories were based on the normed scores for the Brief Problem Monitor\ [@achenbach2009achenbach], using a cutoff of $\geq 65$ (averaged across sessions for which the score was available).
 
-Unique to the ABCD dataset, the motion parameters were not filtered for this report (see @sec-filter). Instead, we used the filtered motion traces as provided in the ABCD Community Collection.
+```{r}
+#| label: abcd-xcpd-runs
+#| include: false
+
+# The ABCD runs analyzed, and those among them that XCP-D did not process.
+abcd_runs <- by_run |>
+  dplyr::filter(dataset == "abcd", !filtered) |>
+  dplyr::mutate(
+    ses = as.character(ses),
+    run = as.integer(as.character(scan))
+  )
+abcd_runs_no_xcpd <- dplyr::anti_join(
+  abcd_runs,
+  get_abcd_entities(targets::tar_read(manifest_abcc_xcpd)$src),
+  by = dplyr::join_by(sub, ses, task, run)
+)
+```
+
+We computed the ABCD's motion parameters from the head-motion transforms that the ABCC provides for the runs processed with fMRIPrep\ [version 25.1.4, @esteban_fmriprep_2019]. We did not use the ABCC's motion files, which come from XCP-D\ [version 0.13.0, @mehta_xcpd_2024], for two reasons. First, with the settings used by the ABCC, XCP-D skips any run in which less than \SI{240}{\second} of the data have a (filtered) framewise displacement at or below \SI{0.3}{\milli\meter}, and so its files leave out many of the runs with the most motion (\SI{`r round(100 * nrow(abcd_runs_no_xcpd) / nrow(abcd_runs))`}{\percent} of the `r nrow(abcd_runs)` ABCD runs analyzed here). Second, XCP-D takes its motion parameters from fMRIPrep, and versions 25.0.0 to 25.2.6 of fMRIPrep did not report the parameters as MCFLIRT\ [@jenkinson_improved_2002] does ([fMRIPrep 25.2.7 release notes](https://github.com/nipreps/fmriprep/releases/tag/25.2.7)); ours follow MCFLIRT. Unique to the ABCD dataset, we set the cutoff frequencies of the notch filter (see @sec-filter) to those that the ABCC uses in each session, rather than estimating them from the motion parameters.
 
 #### Exclusions
 
-`r dplyr::filter(orig_counts, dataset=="abcd") |> purrr::pluck("n") - dplyr::filter(by_run, dataset=="abcd") |> dplyr::distinct(sub) |> dplyr::count() |> purrr::pluck("n")` participants were excluded due to missing demographics from at least one session, or when all runs were flagged by the official ABCD quality control procedures\ [@hagler_image_2019]. Specifically, we excluded scans that did not satisfy the ABCD inclusion criteria, excluding those criteria that were related to censored frames (inclusion: fMRI raw QC, T1 raw QC, behavior passed, E-prime timing match OR ignore E-prime mismatch, fMRI B0 unwarp available, FreeSurfer QC not failed, fMRI manual post-processing QC not failed, fMRI registration to T1w, fMRI dorsal cutoff score, fMRI ventral cutoff score, derived results exist). We also excluded all sessions acquired before 1 August 2018 on the site 15 scanner, which was affected by a known scanner issue ([ABCD 6.0 release notes](https://docs.abcdstudy.org/latest/documentation/release_notes/6_0.html#known-issue-scanner-issue-for-site15)). Additionally, all resting-state scans with run above 4 or task scans with run above 2 were excluded, and all runs were truncated to the modal length by task. This resulted in the exclusion of `r length(abcd_source) - (by_run |> dplyr::filter(dataset=="abcd") |> dplyr::distinct(task, scan, ses, sub) |> nrow())` out of `r length(abcd_source)` scans.
+`r dplyr::filter(orig_counts, dataset=="abcd") |> purrr::pluck("n") - dplyr::filter(by_run, dataset=="abcd") |> dplyr::distinct(sub) |> dplyr::count() |> purrr::pluck("n")` participants were excluded due to missing demographics from at least one session, or when all runs were flagged by the official ABCD quality control procedures\ [@hagler_image_2019]. Specifically, we excluded scans that did not satisfy the ABCD inclusion criteria, excluding those criteria that were related to censored frames (inclusion: fMRI raw QC, T1 raw QC, behavior passed, E-prime timing match OR ignore E-prime mismatch, fMRI B0 unwarp available, FreeSurfer QC not failed, fMRI manual post-processing QC not failed, fMRI registration to T1w, fMRI dorsal cutoff score, fMRI ventral cutoff score, derived results exist). We also excluded all sessions acquired before 1 August 2018 on the site 15 scanner, which was affected by a known scanner issue ([ABCD 6.0 release notes](https://docs.abcdstudy.org/latest/documentation/release_notes/6_0.html#known-issue-scanner-issue-for-site15)). Additionally, all resting-state scans with run above 4 or task scans with run above 2 were excluded, and all runs were truncated to the modal length by task. This resulted in the exclusion of `r length(abcd_source) - (by_run |> dplyr::filter(dataset=="abcd") |> dplyr::distinct(task, scan, ses, sub) |> nrow())` out of the `r length(abcd_source)` scans processed with fMRIPrep.
 
 ### UK Biobank (UKB)
 
@@ -321,6 +339,8 @@ We excluded `r dplyr::filter(orig_counts, dataset=="ukb") |> purrr::pluck("n") -
 ### Spatial Topology (SpaceTop)
 
 The SpaceTop dataset includes `r dplyr::filter(orig_counts, dataset=="spacetop") |> purrr::pluck("n")` young adult participants with six hours of fMRI data combined across six tasks and four sessions, all with jittered timing\ [@jung_spacetop_2025]. Functional data were acquired with TR=\SI{460}{\milli\second}. The tasks were designed to span a broad range of cognitive and affective processes: an emotionally salient video-viewing task with continuous affective ratings (align-video), a multimodal social cognition task involving somatic pain, vicarious pain, and mental rotation (social), a narrative comprehension task with ratings of affect and expectation (narratives), a dynamic face perception and rating task (faces), a self-referential theory-of-mind task based on previously viewed video characters (shortvideo), and a fractionated task comprising attention reorienting, memory encoding/retrieval, and two theory-of-mind paradigms (fractional). Full descriptions of each task, including trial structure and timing, are provided in\ [@jung_spacetop_2025].
+
+As for the ABCD, we computed the motion parameters from the head-motion transforms in the dataset's fMRIPrep derivatives (also version 25.1.4), rather than using the parameters in its confounds files.
 
 #### Exclusions
 
@@ -371,7 +391,7 @@ freq_limits |>
   gt::fmt_missing(missing_text = "")
 ```
 
-Summary of Parameters Used for Notch Filtering. Each entry indicates the average (across conditions) upper and lower frequency for the filter designed to remove respiration frequencies from motion parameters. For the datasets filtered with our notch filter, the bands are narrower than the range observed in a subset of ABCD participants (N=62) using a respiratory band, \SIrange{0.31}{0.43}{\hertz}\ [@fair_correction_2020], and centered at lower frequencies. Note that the motion parameters for the ABCD were filtered as part of the ABCD Community Collection\ [@feczko2021adolescent], rather than with our notch filter; the ABCD rows give the bands it removed, one per session.
+Summary of Parameters Used for Notch Filtering. Each entry indicates the average (across conditions) upper and lower frequency for the filter designed to remove respiration frequencies from motion parameters. For the datasets whose bands we estimated, the bands are narrower than the range observed in a subset of ABCD participants (N=62) using a respiratory band, \SIrange{0.31}{0.43}{\hertz}\ [@fair_correction_2020], and centered at lower frequencies. For the ABCD, the bands are instead those of the ABCD Community Collection\ [@feczko2021adolescent], one per session.
 :::
 
 <!-- NOTE FOR AUTHORS (not rendered): the entries of this table are the bands that were applied
@@ -594,7 +614,7 @@ These findings demonstrate that head motion is not a static property of a datase
 make_demographics_table(by_run, demographics)
 ```
 
-Participant Demographics and Motion. Age, BMI, and FD are shown as median (Q1, Q3); Female as n (%). FD is the average across each participant's runs (task and rest) of the run-wise mean framewise displacement, before and after notch filtering (@sec-filter); for the ABCD, filtered FD is computed from the filtered motion traces provided by the ABCD Community Collection, and for SpaceTop, FD is from session 1, when demographics were collected. BMI was not recorded for SpaceTop. Sessions are listed only for datasets with repeated measures.
+Participant Demographics and Motion. Age, BMI, and FD are shown as median (Q1, Q3); Female as n (%). FD is the average across each participant's runs (task and rest) of the run-wise mean framewise displacement, before and after notch filtering (@sec-filter); for the ABCD, the filter used the bands of the ABCD Community Collection, and for SpaceTop, FD is from session 1, when demographics were collected. BMI was not recorded for SpaceTop. Sessions are listed only for datasets with repeated measures.
 :::
 
 Across all datasets, there were `r demographics |> dplyr::distinct(sub, dataset) |> nrow()` unique individuals (\SI{`r ((dplyr::filter(demographics, dataset=="ukb") |> dplyr::distinct(sub, dataset) |> nrow()) / (demographics |> dplyr::distinct(sub, dataset) |> nrow()) |> round(digits=2) |> magrittr::multiply_by(.01)) |> round()`}{\percent} of whom were from UKB) and `r by_run |> dplyr::filter(!filtered) |> nrow()` scans with motion data. The youngest participant was in the HCPD dataset (`r min(demographics$age) |> round(2)` years old), and the oldest was in the HCPA dataset (90 years or older). This broad age range enabled us to examine motion patterns across nearly the entire lifespan.
@@ -804,7 +824,7 @@ check_claim(
 targets::tar_read(fig_lost_by_cohort)
 ```
 
-Rates of Exclusion Before and After Respiratory Filtering. Points mark the percentage of resting-state (blue) or task (orange) runs that the strict regime (@sec-thresholding) would exclude, based on raw (filled) or notch-filtered (open) framewise displacement; for the ABCD, the filtered motion traces are those provided by the ABCD Community Collection (XCP-D) rather than the output of our notch filter. Rows are as in @fig-by-run. The lenient regime excluded at most \SI{`r lenient_max`}{\percent} of runs in any group and so is not shown. Rates for each task and scan under both regimes, with \SI{95}{\percent} intervals, are shown in @fig-lost-detail (raw) and @fig-lost-filtered-detail (filtered).
+Rates of Exclusion Before and After Respiratory Filtering. Points mark the percentage of resting-state (blue) or task (orange) runs that the strict regime (@sec-thresholding) would exclude, based on raw (filled) or notch-filtered (open) framewise displacement; for the ABCD, the filter used the bands of the ABCD Community Collection rather than bands that we estimated. Rows are as in @fig-by-run. The lenient regime excluded at most \SI{`r lenient_max`}{\percent} of runs in any group and so is not shown. Rates for each task and scan under both regimes, with \SI{95}{\percent} intervals, are shown in @fig-lost-detail (raw) and @fig-lost-filtered-detail (filtered).
 :::
 
 To quantify the practical consequences of motion-based quality control, we simulated exclusion under two commonly used regimes: a "lenient" and a "strict" threshold (@sec-thresholding). Across datasets, motion-related exclusion rates were substantial and highly variable, indicating that identical thresholds can produce dramatically different levels of data loss depending on cohort characteristics (@fig-lost).
@@ -815,7 +835,7 @@ These results demonstrate that motion thresholds do not operate uniformly across
 
 ### Impact of Respiratory Filtering
 
-Because respiratory-related "pseudo-motion" may inflate framewise displacement in adults, we repeated all exclusion analyses using notch-filtered motion parameters (@sec-filter). Removing frequencies associated with respiration reduced strict exclusion in every dataset (@fig-lost), by `r drop_range[1]`--`r drop_range[2]` percentage points in all groups except SpaceTop, where the reduction was at most `r drop_spacetop` points. Reductions were largest in the ABCD (e.g., from \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest")`}{\percent} to \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest", filtered = TRUE)`}{\percent} of resting-state runs at baseline), whose motion traces were filtered as part of the ABCC rather than with our notch filter, but they were also substantial in the adult cohorts (e.g., UKB resting state at session 2: \SI{`r strict_pct(dataset == "ukb", group == "Session 2", type == "Rest")`}{\percent} to \SI{`r strict_pct(dataset == "ukb", group == "Session 2", type == "Rest", filtered = TRUE)`}{\percent}). This suggests that a portion of motion-based exclusion may be driven by physiological artifacts rather than mechanical head movement, and that preprocessing decisions can meaningfully alter participant retention.
+Because respiratory-related "pseudo-motion" may inflate framewise displacement in adults, we repeated all exclusion analyses using notch-filtered motion parameters (@sec-filter). Removing frequencies associated with respiration reduced strict exclusion in every dataset (@fig-lost), by `r drop_range[1]`--`r drop_range[2]` percentage points in all groups except SpaceTop, where the reduction was at most `r drop_spacetop` points. Reductions were largest in the ABCD (e.g., from \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest")`}{\percent} to \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest", filtered = TRUE)`}{\percent} of resting-state runs at baseline), whose motion parameters were filtered with the ABCC's bands rather than with bands that we estimated, but they were also substantial in the adult cohorts (e.g., UKB resting state at session 2: \SI{`r strict_pct(dataset == "ukb", group == "Session 2", type == "Rest")`}{\percent} to \SI{`r strict_pct(dataset == "ukb", group == "Session 2", type == "Rest", filtered = TRUE)`}{\percent}). This suggests that a portion of motion-based exclusion may be driven by physiological artifacts rather than mechanical head movement, and that preprocessing decisions can meaningfully alter participant retention.
 
 ::: {#fig-lost-by-group}
 ```{r}
@@ -1394,7 +1414,7 @@ numbering, so it must stay. Two adjustments to how apa7 renders it:
 targets::tar_read(fig_abcc_abcd)
 ```
 
-Comparison of Motion in Resting-State Scans Across ABCC and ABCD. Each point corresponds to a participant. The blue ribbons mark average differences, and the red ribbons are the limits of agreement (approximately 2 standard deviations of the difference). Ribbon widths indicate \SI{95}{\percent} confidence intervals for the estimates. Motion in the ABCD scans was pulled from the `mr_y_qc__mot__rsfmri__mot_mean` variable (average framewise displacement in resting-state fMRI).
+Comparison of Motion in Resting-State Scans Across ABCC and ABCD. Each point corresponds to a participant. The blue ribbons mark average differences, and the red ribbons are the limits of agreement (approximately 2 standard deviations of the difference). Ribbon widths indicate \SI{95}{\percent} confidence intervals for the estimates. Motion in the ABCC scans was computed from the collection's fMRIPrep derivatives (@sec-datasets), and motion in the ABCD scans was pulled from the `mr_y_qc__mot__rsfmri__mot_mean` variable (average framewise displacement in resting-state fMRI).
 :::
 
 \newpage
