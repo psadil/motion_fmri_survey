@@ -1,12 +1,13 @@
 # Motion groups in the ABCD: three contrasts of the baseline session's rest
 # runs (python/abcc_lrr.py), fit with the HCPYA models (python/lrr.py) to the
-# runs' connectivity (python/abcc_fc.py).
+# runs' connectivity (python/abcc_fc.py). Only runs that XCP-D processed have
+# connectivity (abcc_xcpd_rest_runs()).
 #
 # - c1: children in the bottom and top thirds of mean FD over rest runs 1 and
 #   2, within each site;
-# - c2: each child's cleanest and noisiest rest run, among children with
-#   ABCC_C2_RUNS rest runs, with as many noisiest runs after the cleanest as
-#   before for each distance between them;
+# - c2: each child's cleanest and noisiest rest run, among children with at
+#   least ABCC_C2_RUNS rest runs, with as many noisiest runs after the cleanest
+#   as before for each distance between them;
 # - c3: children in the bottom and top thirds of mean FD over the session's
 #   task runs, within each site, matched one to one on one rest run's FD
 #   (within ABCC_CALIPER mm) and position, and on site.
@@ -64,8 +65,8 @@ ABCC_MEASURES <- tibble::tribble(
   "cbcl_total"      , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl_sum"
 )
 
-# The positive control: mean FD over the session's task runs, fit only in c2
-# (must match CONTROL_MEASURES in python/abcc_lrr.py).
+# The positive control: motion in the session's task runs, fit only in c2 (must
+# match CONTROL_MEASURES in python/abcc_lrr.py).
 ABCC_CONTROL <- "fd_task"
 
 # Connectivity: each run's parcel time series from XCP-D, Gordon's 333
@@ -91,6 +92,10 @@ ABCC_GRAM_RUNS <- "data/abcc/gram_runs.npy"
 
 ABCC_C2_RUNS <- 4L
 ABCC_CALIPER <- 0.005
+
+# The smallest training set to fit. With fewer children, a training set can come
+# from too few sites for the inner folds.
+ABCC_MIN_TRAIN <- 50L
 
 # Fits: outer splits, in chunks of ABCC_CHUNK per task; permutations refit
 # splits 0 to ABCC_PERM_SPLITS - 1, ABCC_PERM_BLOCK permutations per task.
@@ -220,13 +225,26 @@ abcc_session_runs <- function(by_run) {
     dplyr::transmute(sub, task, run = as.integer(as.character(scan)), fd = loc)
 }
 
-# Children of the session whose rest runs pass ABCD's recommended rest QC
-# (get_abcd_excl_rest()), with every measure, age, sex, site and family; one
-# per family, at random; with SURVEY_ABCC_PILOT, that many of them at random.
-# fd_rest is the mean of the rest runs' mean FD, fd_task that of the task
-# runs (missing without task runs).
+# The session's rest runs that can have connectivity: by_run has every run that
+# fMRIPrep processed, but XCP-D wrote no time series for those with too little
+# low-motion data (R/ingest_manifests.R). manifest lists the runs XCP-D
+# processed.
+abcc_xcpd_rest_runs <- function(by_run, manifest) {
+  processed <- dplyr::filter(manifest, task == "rest", ses == ABCC_SESSION)
+  abcc_session_runs(by_run) |>
+    dplyr::filter(task == "rest") |>
+    dplyr::semi_join(processed, by = c("sub", "run"))
+}
+
+# Children of the session with a rest run that XCP-D processed, whose rest runs
+# pass ABCD's recommended rest QC (get_abcd_excl_rest()), with every measure,
+# age, sex, site and family; one per family, at random; with SURVEY_ABCC_PILOT,
+# that many of them at random. fd_rest is the mean of the rest runs' mean FD,
+# fd_task that of the task runs (missing without task runs), over every run,
+# so that the runs XCP-D skipped count toward how much a child moves.
 get_abcc_children <- function(
   by_run,
+  manifest,
   abcd_demographics,
   tables,
   phenotypes,
@@ -238,6 +256,7 @@ get_abcc_children <- function(
     dplyr::distinct(sub)
   rest <- runs |>
     dplyr::filter(task == "rest") |>
+    dplyr::semi_join(abcc_xcpd_rest_runs(by_run, manifest), by = "sub") |>
     dplyr::anti_join(failed, by = "sub") |>
     dplyr::summarise(fd_rest = mean(fd), n_rest = dplyr::n(), .by = sub)
   task_fd <- runs |>
@@ -273,9 +292,8 @@ get_abcc_children <- function(
   dplyr::arrange(children, sub)
 }
 
-get_abcc_rest_runs <- function(by_run, children) {
-  abcc_session_runs(by_run) |>
-    dplyr::filter(task == "rest") |>
+get_abcc_rest_runs <- function(by_run, manifest, children) {
+  abcc_xcpd_rest_runs(by_run, manifest) |>
     dplyr::semi_join(children, by = "sub") |>
     dplyr::transmute(key = abcc_key(sub, run), sub, run, fd) |>
     dplyr::arrange(key)
@@ -538,7 +556,7 @@ abcc_balance_positions <- function(ends, seed = ABCC_SEED) {
 abcc_c2_units <- function(children, runs, n_runs = ABCC_C2_RUNS) {
   eligible <- runs |>
     dplyr::semi_join(children, by = "sub") |>
-    dplyr::filter(dplyr::n() == n_runs, .by = sub)
+    dplyr::filter(dplyr::n() >= n_runs, .by = sub)
   ends <- eligible |>
     dplyr::summarise(
       clean = run[which.min(fd)],
@@ -606,7 +624,8 @@ abcc_c3_units <- function(children, runs, caliper = ABCC_CALIPER) {
 }
 
 # The contrast's units, numbered in the order of the rows of its Gram matrix,
-# with the covariates and measures (y_*, the control as y_fd_task).
+# with the covariates and measures (y_*). The control, y_fd_task, is the log of
+# fd_task, because a few children move far more than the rest.
 make_abcc_units <- function(contrast, children, runs, abcc_py, py_env) {
   force(abcc_py)
   force(py_env)
@@ -631,7 +650,7 @@ make_abcc_units <- function(contrast, children, runs, abcc_py, py_env) {
           age,
           sex,
           dplyr::across(dplyr::starts_with("y_")),
-          y_fd_task = fd_task
+          y_fd_task = log(fd_task)
         ),
       by = "sub"
     ) |>
@@ -654,7 +673,7 @@ make_abcc_units <- function(contrast, children, runs, abcc_py, py_env) {
 }
 
 # One training size for every contrast and set of measures: the largest that
-# all of their outer folds allow, rounded down.
+# all of their outer folds allow, rounded down. Stops below ABCC_MIN_TRAIN.
 choose_abcc_n_train <- function(units, abcc_py, py_env) {
   force(abcc_py)
   force(py_env)
@@ -682,6 +701,16 @@ choose_abcc_n_train <- function(units, abcc_py, py_env) {
     })
   })
   smallest <- min(unlist(limits))
+  if (smallest < ABCC_MIN_TRAIN) {
+    stop(
+      "The smallest contrast leaves ",
+      smallest,
+      " children to train on, fewer than ",
+      ABCC_MIN_TRAIN,
+      ": too few children. A pilot needs about 1,000 (SURVEY_ABCC_PILOT).",
+      call. = FALSE
+    )
+  }
   step <- if (smallest >= 500L) 50L else 10L
   list(n_train = as.integer(smallest %/% step * step), limits = limits)
 }
@@ -868,12 +897,12 @@ summarise_abcc_fits <- function(scores, pooled) {
   )
 }
 
-# Each phenotype's partial correlation with the children's mean rest FD,
-# given age and sex.
+# Each phenotype's partial correlation with the log of the children's mean rest
+# FD, given age and sex.
 abcc_motion_correlations <- function(children) {
   design <- stats::model.matrix(~ age + sex, children)
   resid <- function(v) stats::lm.fit(design, v)$residuals
-  fd <- resid(children$fd_rest)
+  fd <- resid(log(children$fd_rest))
   children |>
     tidyr::pivot_longer(
       dplyr::starts_with("y_"),

@@ -1081,13 +1081,17 @@ list(
         abcc_children,
         get_abcc_children(
           by_run,
+          manifest_abcc_xcpd,
           abcd_demographics,
           c(abcc_phenotype, abcc_model_tables),
           abcc_phenotype_dir(abcc_phenotype),
           abcc_pilot
         )
       ),
-      tar_target(abcc_rest_runs, get_abcc_rest_runs(by_run, abcc_children)),
+      tar_target(
+        abcc_rest_runs,
+        get_abcc_rest_runs(by_run, manifest_abcc_xcpd, abcc_children)
+      ),
       tar_target(
         abcc_fc_runs,
         make_abcc_fc_runs(manifest_abcc_xcpd, abcc_rest_runs)

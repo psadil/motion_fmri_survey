@@ -146,7 +146,7 @@ Settings are environment variables, read when the pipeline starts (`R/cluster.R`
 | `SURVEY_MODELS_WORKERS`, `SURVEY_MODELS_MEMORY` | 50, 1.6 | model workers, and the memory each requests (GB) |
 | `SURVEY_LARGE_WORKERS`, `SURVEY_LARGE_MEMORY` | 1, 75 | the worker for ABCD's spectra and `icc`, and its memory (GB) |
 | `SURVEY_ABCC` | `off` | `on` puts the ABCD motion-groups experiment (`R/abcc_models.R`) in the pipeline |
-| `SURVEY_ABCC_PILOT`, `SURVEY_ABCC_PERMUTATIONS` | 0, 1000 | the experiment's number of children, drawn at random (0 for all of them), and of permutations |
+| `SURVEY_ABCC_PILOT`, `SURVEY_ABCC_PERMUTATIONS` | 0, 1000 | the experiment's number of children, drawn at random (0 for all of them; a pilot needs about 1,000, or too few are left to train the models on), and of permutations |
 | `SURVEY_ABCC_WORKERS`, `SURVEY_ABCC_MEMORY` | 50, 3.3 | the experiment's workers, and the memory each requests (GB) |
 | `SURVEY_WORKER_MINUTES`, `SURVEY_WORKER_WALL_MINUTES` | 240, 150 | SLURM's time limit for a worker, and the time after which it takes no new task |
 | `SURVEY_PARTITION`, `SURVEY_SLURM_CONSTRAINT` | `shared`, `intel` | SLURM partition, and the node feature workers need (`none` for any node) |
