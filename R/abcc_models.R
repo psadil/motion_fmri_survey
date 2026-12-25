@@ -306,8 +306,9 @@ get_abcc_rest_runs <- function(by_run, manifest, children) {
 make_abcc_fc_runs <- function(manifest, rest_runs) {
   runs <- manifest |> dplyr::filter(task == "rest", ses == ABCC_SESSION)
   stopifnot(all(grepl("_motion\\.tsv$", runs$path)))
+  # The manifest's paths have names, and a named list reaches Python as a dict.
   runs <- runs |>
-    dplyr::mutate(stem = sub("_motion\\.tsv$", "", path)) |>
+    dplyr::mutate(stem = sub("_motion\\.tsv$", "", unname(path))) |>
     dplyr::transmute(
       key = abcc_key(sub, run),
       sub,
