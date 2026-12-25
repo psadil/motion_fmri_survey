@@ -1389,6 +1389,7 @@ list(
     retrieval = "worker",
     resources = worker_resources("large")
   ),
+  tar_target(rank_icc_fd, get_rank_icc(by_run)),
   tar_target(
     compare_datasets_fit,
     get_compare_datasets_fit(

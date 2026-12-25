@@ -63,6 +63,7 @@ targets::tar_load(c(
   abcd_source,
   freq_limits,
   icc,
+  rank_icc_fd,
   compare_datasets_fit,
   rest_fit,
   fig_power,
@@ -462,6 +463,8 @@ check_claim(
 
 To assess the reliability of motion across sessions separated by years, we computed the same ICC for average FD in the first resting-state run of each session (in the UKB, the only one), with sessions in place of runs, in the ABCD (four sessions) and the UKB (two sessions). Here, the ICC also removes changes in average motion between sessions, such as the decline in motion as ABCD participants grew older. These ICCs include only participants whose first resting-state run was available at every session (`r format(dplyr::filter(icc, dataset == "ukb")$df1 + 1, big.mark = ",")` in the UKB and `r format(dplyr::filter(icc, dataset == "abcd", is.na(ses))$df1 + 1, big.mark = ",")` in the ABCD, about a tenth of each sample); most of the other participants had no data from the last session (session 3, the second imaging visit, in the UKB; Year 6 in the ABCD). Participants with complete data may differ from the others, so these ICCs describe the consistency of motion among participants with complete data. All ICCs were computed from raw FD, without the respiratory filter (@sec-filter).
 
+Because average FD is right-skewed, these ICCs can depend heavily on the participants who moved most. As a sensitivity analysis, we therefore computed the rank ICC\ [@tu_rank_2023] for the same participants and runs. The rank ICC is the correlation between the ranks of two of a participant's values, with the values from all runs (or sessions) ranked together. Unlike the ICC above, it does not remove average changes between runs or sessions. We report it with a \SI{95}{\percent} percentile bootstrap interval, computed by resampling participants 2,000 times\ [as recommended for clustered data by @tu_rank_2023].
+
 ## Demographic Patterns of Exclusion {#sec-demographic-exclusion}
 
 To characterize who would be excluded, we applied the strict regime (@sec-thresholding) to the raw framewise displacement of every run and counted, for each participant, how many of their runs would be excluded. Analyses were conducted separately for each dataset and, in the ABCD and UKB, for each session. The two HCPD age cohorts were pooled because the younger cohort was too small to analyze on its own, and the four SpaceTop sessions were pooled because demographic data were collected once. Within each of these groups, we took three complementary approaches. First, we computed the average proportion of runs excluded among participants in each quartile of age, each quartile of BMI, and each sex. Second, to estimate the association of each characteristic with exclusion while holding the others constant, we fit a generalized linear model of the number of each participant's runs that would be excluded, out of the number collected, with age, BMI (each standardized within the group), and sex as predictors. We used a quasibinomial family, which allows for the extra variability that arises because runs from the same participant are not independent, and report odds ratios with Wald \SI{95}{\percent} confidence intervals. BMI was not available for SpaceTop and was omitted from its model. Third, to quantify how exclusion alters the composition of the retained sample, we computed the difference between the mean age, mean BMI, and percentage of female participants among retained runs and among all runs. Confidence intervals (\SI{95}{\percent}) for these differences were obtained by resampling participants with replacement (`r formals(summarise_lost_demographics)$n_boot` bootstrap samples).
@@ -738,6 +741,42 @@ check_claim(
 ```
 
 With the UKB and ABCD, we measured reliability across sessions. In the UKB, the ICC of average FD in the resting-state scan across the two sessions was `r format_icc(dplyr::filter(icc, dataset=="ukb"))`, and in the ABCD, the ICC of average FD in the first resting-state run across the four sessions was `r format_icc(dplyr::filter(icc, dataset=="abcd", is.na(ses)))`. By these categories, consistency across runs was fair in the ABCD at baseline, Year 2, and Year 6, good in the ABCD at Year 4, the HCPA, and the HCPD, and excellent in the HCPYA; consistency across the two UKB sessions was good, and consistency across the four ABCD sessions, which spanned six years, was poor.
+
+```{r}
+#| label: check-rank-icc
+#| include: false
+
+# Rank ICC minus ICC for each set of runs or sessions
+rank_icc_change <- rank_icc_fd |>
+  dplyr::left_join(
+    icc |>
+      dplyr::ungroup() |>
+      dplyr::transmute(
+        dataset = as.character(dataset),
+        ses = as.character(ses),
+        raw = ICC,
+        n_raw = df1 + 1
+      ),
+    by = dplyr::join_by(dataset, ses)
+  ) |>
+  dplyr::mutate(
+    key = paste(dataset, dplyr::coalesce(ses, "sessions")),
+    change = ICC - raw,
+    similar = dataset %in% c("hcpa", "hcpya")
+  )
+check_claim(
+  c(
+    with(rank_icc_change, n == n_raw),
+    with(rank_icc_change, ifelse(similar, abs(change) < 0.03, change > 0.03)),
+    with(rank_icc_change, key[which.max(change)] == "abcd sessions"),
+    with(rank_icc_change, key[which.min(ICC)] == "abcd sessions")
+  ),
+  "rank ICCs were similar to the ICCs in the HCPA and HCPYA and higher elsewhere, most of all across the ABCD sessions, which were still the least consistent (Results)",
+  with(rank_icc_change, setNames(change, key))
+)
+```
+
+On the rank scale, consistency was similar in the HCPA (`r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "hcpa", !is.na(ses)))`) and HCPYA (`r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "hcpya", !is.na(ses)))`) and higher in the other datasets. The rank ICC was `r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "hcpd", !is.na(ses)))` in the HCPD; `r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "abcd", ses == "Baseline"))`, `r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "abcd", ses == "Year2"))`, `r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "abcd", ses == "Year4"))`, and `r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "abcd", ses == "Year6"))` within the ABCD sessions at baseline, Year 2, Year 4, and Year 6; and `r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "ukb", is.na(ses)))` across the UKB sessions. The difference was largest across the four ABCD sessions, where the rank ICC was `r format_rank_icc(dplyr::filter(rank_icc_fd, dataset == "abcd", is.na(ses)))`. Motion was still least consistent there, but the low ICC partly reflects how much some participants moved: participants kept their rank more consistently than their amount of motion.
 
 ```{r}
 #| label: check-chart

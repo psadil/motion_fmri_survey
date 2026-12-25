@@ -827,6 +827,58 @@ get_icc <- function(by_run) {
     dplyr::rename(lower = `lower bound`, upper = `upper bound`)
 }
 
+# Rank intraclass correlation (Tu et al., 2023) of a matrix with a row per
+# participant and a column per run or session: the correlation between the ranks
+# of two of a participant's values, with all values ranked together.
+rank_icc <- function(x) {
+  r <- matrix(rank(x), nrow(x))
+  r <- r - mean(r)
+  (sum(rowSums(r)^2) - sum(r^2)) / (ncol(x) - 1) / sum(r^2)
+}
+
+# Rank ICCs of the runs and participants in get_icc(), with 95% percentile
+# intervals from resampling participants.
+get_rank_icc <- function(by_run, n_boot = 2000) {
+  rest <- by_run |>
+    dplyr::filter(!filtered, stringr::str_detect(task, "rest")) |>
+    dplyr::select(dataset, sub, ses, task, scan, loc) |>
+    dplyr::mutate(dplyr::across(-loc, as.character))
+  runs <- rest |>
+    dplyr::filter(
+      task == "rest",
+      dataset %in% c("abcd", "hcpa", "hcpd", "hcpya")
+    ) |>
+    dplyr::mutate(repeated = scan)
+  sessions <- rest |>
+    dplyr::filter(scan == "1", dataset %in% c("abcd", "ukb")) |>
+    dplyr::mutate(repeated = ses, ses = NA_character_)
+
+  dplyr::bind_rows(runs, sessions) |>
+    dplyr::select(dataset, ses, sub, repeated, loc) |>
+    dplyr::group_nest(dataset, ses) |>
+    dplyr::mutate(
+      fit = purrr::map(data, \(d) {
+        x <- d |>
+          tidyr::pivot_wider(names_from = repeated, values_from = loc) |>
+          na.omit() |>
+          dplyr::select(-sub) |>
+          as.matrix()
+        boot <- replicate(
+          n_boot,
+          rank_icc(x[sample.int(nrow(x), replace = TRUE), ])
+        )
+        tibble::tibble(
+          n = nrow(x),
+          ICC = rank_icc(x),
+          lower = quantile(boot, 0.025, names = FALSE),
+          upper = quantile(boot, 0.975, names = FALSE)
+        )
+      })
+    ) |>
+    dplyr::select(-data) |>
+    tidyr::unnest(fit)
+}
+
 
 # Stops the render when a statement typed into index.qmd no longer matches the
 # data.
@@ -854,6 +906,16 @@ format_icc <- function(row) {
   p <- if (row$p < 0.001) "p < 0.001" else sprintf("p = %.3f", row$p)
   glue::glue(
     "$_{[round(row$lower, 2)]}{[round(row$ICC, 2)]}_{[round(row$upper, 2)]}$ ($F([row$df1],[row$df2]) = [round(row$F, 2)], [p]$)",
+    .open = "[",
+    .close = "]"
+  ) |>
+    knitr::asis_output()
+}
+
+
+format_rank_icc <- function(row) {
+  glue::glue(
+    "$_{[round(row$lower, 2)]}{[round(row$ICC, 2)]}_{[round(row$upper, 2)]}$",
     .open = "[",
     .close = "]"
   ) |>
