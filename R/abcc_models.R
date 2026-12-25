@@ -90,7 +90,7 @@ ABCC_FC_DIR <- "data/abcc_fc"
 ABCC_FC_CHUNK <- 500L
 ABCC_GRAM_RUNS <- "data/abcc/gram_runs.npy"
 
-ABCC_C2_RUNS <- 4L
+ABCC_C2_RUNS <- 2L
 ABCC_CALIPER <- 0.005
 
 # The smallest training set to fit. With fewer children, a training set can come
