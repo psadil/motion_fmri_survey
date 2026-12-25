@@ -663,6 +663,13 @@ make_fig_by_run_detail <- function(
   filtered = FALSE,
   base_size = 10
 ) {
+  # One axis for every dataset, so that their motion can be compared. It reaches
+  # past the longest whisker (1.23 mm, in the ABCD at baseline).
+  fd_axis <- list(
+    ggplot2::scale_x_continuous(breaks = c(0, 0.5, 1)),
+    ggplot2::coord_cartesian(xlim = c(0, 1.25))
+  )
+
   a <- by_run |>
     dplyr::filter(dataset == "hcpya", filtered == .env$filtered) |>
     ggplot2::ggplot(ggplot2::aes(y = task, color = scan, x = loc)) +
@@ -672,7 +679,7 @@ make_fig_by_run_detail <- function(
     ) +
     ggplot2::xlab("Framewise Disp. (mm)") +
     ggplot2::ylab(NULL) +
-    ggplot2::coord_cartesian(xlim = c(0, 1)) +
+    fd_axis +
     ggplot2::scale_colour_viridis_d(
       option = "turbo",
       drop = FALSE,
@@ -699,7 +706,7 @@ make_fig_by_run_detail <- function(
     ) +
     ggplot2::xlab("Framewise Disp. (mm)") +
     ggplot2::ylab(NULL) +
-    ggplot2::coord_cartesian(xlim = c(0, 1)) +
+    fd_axis +
     ggplot2::scale_colour_viridis_d(
       option = "turbo",
       drop = FALSE,
@@ -716,7 +723,7 @@ make_fig_by_run_detail <- function(
     ) +
     ggplot2::xlab("Framewise Disp. (mm)") +
     ggplot2::ylab(NULL) +
-    ggplot2::coord_cartesian(xlim = c(0, 1)) +
+    fd_axis +
     ggplot2::scale_colour_viridis_d(
       option = "turbo",
       drop = FALSE,
@@ -734,7 +741,7 @@ make_fig_by_run_detail <- function(
     ) +
     ggplot2::xlab("Framewise Disp. (mm)") +
     ggplot2::ylab(NULL) +
-    ggplot2::coord_cartesian(xlim = c(0, 1)) +
+    fd_axis +
     ggplot2::scale_colour_viridis_d(
       option = "turbo",
       drop = FALSE,
@@ -753,7 +760,7 @@ make_fig_by_run_detail <- function(
     ) +
     ggplot2::xlab("Framewise Disp. (mm)") +
     ggplot2::ylab(NULL) +
-    ggplot2::coord_cartesian(xlim = c(0, 1)) +
+    fd_axis +
     ggplot2::scale_colour_viridis_d(
       option = "turbo",
       drop = FALSE,
@@ -772,7 +779,7 @@ make_fig_by_run_detail <- function(
     ) +
     ggplot2::xlab("Framewise Disp. (mm)") +
     ggplot2::ylab(NULL) +
-    ggplot2::coord_cartesian(xlim = c(0, 1)) +
+    fd_axis +
     ggplot2::scale_colour_viridis_d(option = "turbo") +
     ggplot2::ggtitle("SpaceTop") +
     ggplot2::guides(color = ggplot2::guide_legend(nrow = 1))
@@ -848,7 +855,8 @@ make_fig_by_run <- function(
       position = ggplot2::position_dodge2(preserve = "single", reverse = TRUE)
     ) +
     ggplot2::scale_x_continuous(breaks = seq(0, 0.5, by = 0.1)) +
-    # Whiskers end below 0.49 mm in every group, so nothing is cut off.
+    # Every box ends below 0.48 mm. The axis cuts off the upper whiskers of the
+    # ABCD's first two sessions; index.qmd says so and checks that no others are.
     ggplot2::coord_cartesian(xlim = c(0, 0.5)) +
     ggplot2::xlab("Framewise Disp. (mm)") +
     scale_colour_rest_task() +

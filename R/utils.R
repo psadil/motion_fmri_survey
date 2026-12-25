@@ -1005,17 +1005,10 @@ plot_abcc_abcd <- function(abcc_vs_abcd) {
     ggplot2::xlab("Motion Average: (ABCD + ABCC)/2 (mm)")
 }
 
-summarise_abcc_vs_abcd <- function(abcc_vs_abcd, by_run, gap = 0.5) {
-  runs <- by_run |>
-    dplyr::filter(dataset == "abcd", !filtered) |>
-    dplyr::collect() |>
-    dplyr::count(ses, name = "n_runs") |>
-    dplyr::mutate(ses = as.character(ses))
-  runs <- dplyr::bind_rows(
-    runs,
-    tibble::tibble(ses = "All", n_runs = sum(runs$n_runs))
-  )
-
+# For each session and overall ("All"): the release's motion minus the ABCC's, and
+# the number of participants' sessions in which the two are more than `gap` mm
+# apart.
+summarise_abcc_vs_abcd <- function(abcc_vs_abcd, gap = 0.5) {
   both <- abcc_vs_abcd |>
     dplyr::filter(!is.na(.diff)) |>
     dplyr::mutate(ses = as.character(ses))
@@ -1023,9 +1016,8 @@ summarise_abcc_vs_abcd <- function(abcc_vs_abcd, by_run, gap = 0.5) {
   dplyr::bind_rows(both, dplyr::mutate(both, ses = "All")) |>
     dplyr::summarise(
       n_compared = dplyr::n(),
-      n_over = sum(.diff > gap),
+      n_differ = sum(abs(.diff) > gap),
       mean_diff = mean(.diff),
       .by = ses
-    ) |>
-    dplyr::left_join(runs, by = dplyr::join_by(ses))
+    )
 }

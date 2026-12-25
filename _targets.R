@@ -1404,10 +1404,7 @@ list(
     get_abcc_vs_abcd(abcd, file_named(abcc_phenotype, "mr_y_qc__mot.parquet"))
   ),
   tar_target(fig_abcc_abcd, plot_abcc_abcd(abcc_vs_abcd), format = "qs"),
-  tar_target(
-    abcc_vs_abcd_summary,
-    summarise_abcc_vs_abcd(abcc_vs_abcd, by_run)
-  ),
+  tar_target(abcc_vs_abcd_summary, summarise_abcc_vs_abcd(abcc_vs_abcd)),
   # index.qmd reads its targets itself. retrieval = "none" keeps the main
   # process from loading a second copy of them (about 16 GB).
   tarchetypes::tar_quarto(report, quiet = FALSE, retrieval = "none")

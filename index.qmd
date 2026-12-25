@@ -411,7 +411,33 @@ To examine factors related to motion and assess the stability of motion as a tra
 
 ## Assessing the Consistency of Head Motion Across Runs and Sessions
 
-To assess the short-term reliability of motion, we measured the intraclass correlation coefficient (ICC) for average FD across the four resting-state runs of each HCP dataset, which were collected in two imaging sessions, and across the four resting-state runs within each ABCD session; in both cases, we included only participants with all four runs. In the HCPD, the 5- to 7-year-olds, whose resting-state protocol differed (@sec-datasets), were not included. In the ABCD, participants with fewer than four runs in a session (most participants at baseline and Year 2) moved more on average than those with all four, so these ICCs describe participants with complete data. We used the single-measure, two-way consistency ICC\ [ICC(C,1), @mcgraw_forming_1996; equivalent to ICC(3,1) of @shrout_intraclass_1979], computed with the `psych` package\ [@revelle_psych_2026] from an analysis of variance with participants and runs as factors. This ICC removes systematic differences between runs, such as a general increase in motion over the course of a session, and so asks whether participants keep their motion relative to one another, that is, whether motion is a stable individual difference. Each ICC is reported with a \SI{95}{\percent} confidence interval derived from the $F$ distribution\ [@mcgraw_forming_1996] and with the $F$-test from this analysis of variance (the between-participant mean square divided by the residual mean square), which tests the null hypothesis that the ICC is zero (that is, that participants do not differ consistently in average FD).
+```{r}
+#| label: check-rest-runs
+#| include: false
+
+# ABCD participants without all four resting-state runs of a session: their
+# share, and their average motion in the first run minus that of the others.
+abcd_rest <- by_run |>
+  dplyr::filter(dataset == "abcd", task == "rest", !filtered) |>
+  dplyr::mutate(complete = dplyr::n() == 4, .by = c(sub, ses))
+abcd_incomplete <- abcd_rest |>
+  dplyr::distinct(sub, ses, complete) |>
+  dplyr::summarise(pct = 100 * mean(!complete), .by = ses)
+abcd_first_run <- abcd_rest |>
+  dplyr::filter(scan == "1") |>
+  dplyr::summarise(
+    diff = mean(loc[!complete]) - mean(loc[complete]),
+    .by = ses
+  )
+abcd_first_run <- setNames(abcd_first_run$diff, abcd_first_run$ses)
+check_claim(
+  abcd_first_run[names(abcd_first_run) != "Baseline"] < 0,
+  "after baseline, ABCD participants with fewer than four runs moved less in their first run than those with all four (Methods, consistency across runs)",
+  abcd_first_run
+)
+```
+
+To assess the short-term reliability of motion, we measured the intraclass correlation coefficient (ICC) for average FD across the four resting-state runs of each HCP dataset, which were collected in two imaging sessions, and across the four resting-state runs within each ABCD session; in both cases, we included only participants with all four runs. In the HCPD, the 5- to 7-year-olds, whose resting-state protocol differed (@sec-datasets), were not included. In the ABCD, \SIrange{`r round(min(abcd_incomplete$pct))`}{`r round(max(abcd_incomplete$pct))`}{\percent} of the participants in each session had fewer than four runs, and after baseline they moved less on average in their first run than the participants with all four, so these ICCs describe participants with complete data. We used the single-measure, two-way consistency ICC\ [ICC(C,1), @mcgraw_forming_1996; equivalent to ICC(3,1) of @shrout_intraclass_1979], computed with the `psych` package\ [@revelle_psych_2026] from an analysis of variance with participants and runs as factors. This ICC removes systematic differences between runs, such as a general increase in motion over the course of a session, and so asks whether participants keep their motion relative to one another, that is, whether motion is a stable individual difference. Each ICC is reported with a \SI{95}{\percent} confidence interval derived from the $F$ distribution\ [@mcgraw_forming_1996] and with the $F$-test from this analysis of variance (the between-participant mean square divided by the residual mean square), which tests the null hypothesis that the ICC is zero (that is, that participants do not differ consistently in average FD).
 
 ```{r}
 #| label: check-icc-sample
@@ -529,6 +555,26 @@ For reporting parameter estimates, we follow the recommendations of @louis_effec
 
 ## How Much Do Participants Move?
 
+```{r}
+#| label: check-by-run-axis
+#| include: false
+
+# Upper ends of the whiskers in fig-by-run, whose axis ends at 0.5 mm
+by_run_whiskers <- targets::tar_read(fig_by_run)$data |>
+  dplyr::summarise(
+    end = max(loc[loc <= quantile(loc, 0.75) + 1.5 * IQR(loc)]),
+    .by = c(dataset, group, type)
+  )
+check_claim(
+  with(
+    by_run_whiskers,
+    (end > 0.5) == (dataset == "abcd" & group %in% c("Baseline", "Year2"))
+  ),
+  "only the upper whiskers of the ABCD at baseline and Year 2 extend beyond the axis of fig-by-run",
+  with(by_run_whiskers, setNames(end, paste(dataset, group, type)))
+)
+```
+
 ::: {#fig-by-run}
 ```{r}
 #| label: by-run
@@ -538,7 +584,7 @@ For reporting parameter estimates, we follow the recommendations of @louis_effec
 targets::tar_read(fig_by_run)
 ```
 
-Average Motion by Dataset, Session, and Scan Type. Each box summarizes the runwise average framewise displacement of all resting-state (blue) or task (orange) runs within a dataset and session, with the HCPD split by age cohort (5--7 vs. 8+ years). Boxes span the interquartile range and mark the median; whiskers extend to the most extreme values within 1.5 times the interquartile range, and values beyond the whiskers are not shown. The three HCP studies are shown as having a single session, although scans were collected across days. Only task scans were analyzed for SpaceTop. Motion for each task and scan is shown in @fig-by-run-detail.
+Average Motion by Dataset, Session, and Scan Type. Each box summarizes the runwise average framewise displacement of all resting-state (blue) or task (orange) runs within a dataset and session, with the HCPD split by age cohort (5--7 vs. 8+ years). Boxes span the interquartile range and mark the median; whiskers extend to the most extreme values within 1.5 times the interquartile range, and values beyond the whiskers are not shown. The axis cuts off the upper whiskers of the ABCD at baseline and Year 2, which extend to as much as \SI{`r sprintf("%.2f", max(by_run_whiskers$end))`}{\milli\meter}. The three HCP studies are shown as having a single session, although scans were collected across days. Only task scans were analyzed for SpaceTop. Motion for each task and scan is shown, on a longer axis, in @fig-by-run-detail.
 :::
 
 ```{r}
@@ -560,7 +606,25 @@ fd_mean <- function(...) {
 }
 ```
 
-Across all studies, participants moved an average of approximately \SI{`r fd_mean()`}{\milli\meter} between frames, with motion varying substantially across datasets and scan types (@fig-by-run). Motion was highest among the youngest HCPD participants (5--7 years; \SI{`r fd_mean(dataset == "hcpd", age < 8)`}{\milli\meter}), in the UKB (\SI{`r fd_mean(dataset == "ukb")`}{\milli\meter}), and in the first two ABCD sessions, when participants were approximately 9--12 years old (\SI{`r fd_mean(dataset == "abcd", ses == "Baseline")`}{\milli\meter} at baseline). Within the ABCD, motion declined across follow-up sessions, reaching \SI{`r fd_mean(dataset == "abcd", ses == "Year6")`}{\milli\meter} by Year 6, comparable to the young adults in the HCPYA (\SI{`r fd_mean(dataset == "hcpya")`}{\milli\meter}). The datasets with the most motion thus sampled children (HCPD, ABCD) and older adults (UKB), consistent with the U-shaped relationship between motion and age (@fig-chart). However, age did not account for all differences across datasets: SpaceTop participants, who were also young adults, had the lowest framewise displacement (\SI{`r fd_mean(dataset == "spacetop")`}{\milli\meter}), although this partly reflects SpaceTop's shorter TR: divided by the TR, SpaceTop's average framewise displacement was no lower than that of the HCPYA (@sec-limitations). Differences between task and resting-state scans also varied across datasets: task motion exceeded resting-state motion in the UKB (\SI{`r fd_mean(dataset == "ukb", !rest)`}{\milli\meter} vs. \SI{`r fd_mean(dataset == "ukb", rest)`}{\milli\meter}) and ABCD, whereas resting-state motion was higher in the HCPA. Together, these findings indicate that motion magnitude varies substantially across large-scale studies and depends strongly on both age and study design.
+```{r}
+#| label: check-by-run
+#| include: false
+
+# The groups with the most motion, in the order that the text gives them.
+fd_highest <- c(
+  "ABCD Baseline" = fd_mean(dataset == "abcd", ses == "Baseline"),
+  "ABCD Year2" = fd_mean(dataset == "abcd", ses == "Year2"),
+  "HCPD 5-7" = fd_mean(dataset == "hcpd", age < 8),
+  "UKB" = fd_mean(dataset == "ukb")
+)
+check_claim(
+  diff(as.numeric(fd_highest)) < 0,
+  "motion was highest in the first two ABCD sessions, followed by the youngest HCPD participants and the UKB (Results)",
+  fd_highest
+)
+```
+
+Across all studies, participants moved an average of approximately \SI{`r fd_mean()`}{\milli\meter} between frames, with motion varying substantially across datasets and scan types (@fig-by-run). Motion was highest in the first two ABCD sessions, when participants were approximately 9--12 years old (\SI{`r fd_mean(dataset == "abcd", ses == "Baseline")`}{\milli\meter} at baseline and \SI{`r fd_mean(dataset == "abcd", ses == "Year2")`}{\milli\meter} in Year 2), followed by the youngest HCPD participants (5--7 years; \SI{`r fd_mean(dataset == "hcpd", age < 8)`}{\milli\meter}) and the UKB (\SI{`r fd_mean(dataset == "ukb")`}{\milli\meter}). Within the ABCD, motion declined across follow-up sessions, reaching \SI{`r fd_mean(dataset == "abcd", ses == "Year6")`}{\milli\meter} by Year 6, comparable to the young adults in the HCPYA (\SI{`r fd_mean(dataset == "hcpya")`}{\milli\meter}). The datasets with the most motion thus sampled children (HCPD, ABCD) and older adults (UKB), consistent with the U-shaped relationship between motion and age (@fig-chart). However, age did not account for all differences across datasets: SpaceTop participants, who were also young adults, had the lowest framewise displacement (\SI{`r fd_mean(dataset == "spacetop")`}{\milli\meter}), although this partly reflects SpaceTop's shorter TR: divided by the TR, SpaceTop's average framewise displacement was no lower than that of the HCPYA (@sec-limitations). Differences between task and resting-state scans also varied across datasets: task motion exceeded resting-state motion in the UKB (\SI{`r fd_mean(dataset == "ukb", !rest)`}{\milli\meter} vs. \SI{`r fd_mean(dataset == "ukb", rest)`}{\milli\meter}) and ABCD, whereas resting-state motion was higher in the HCPA. Together, these findings indicate that motion magnitude varies substantially across large-scale studies and depends strongly on both age and study design.
 
 ::: {#fig-by-time}
 ```{r}
@@ -657,9 +721,9 @@ icc_category <- icc |>
 icc_category <- setNames(icc_category$category, icc_category$key)
 icc_stated <- c(
   "abcd Baseline" = "fair",
-  "abcd Year2" = "good",
+  "abcd Year2" = "fair",
   "abcd Year4" = "good",
-  "abcd Year6" = "good",
+  "abcd Year6" = "fair",
   "hcpa 1" = "good",
   "hcpd 1" = "good",
   "hcpya 1" = "excellent",
@@ -668,12 +732,28 @@ icc_stated <- c(
 )
 check_claim(
   identical(icc_category[names(icc_stated)], icc_stated),
-  "consistency across runs ranged from fair (ABCD baseline) to excellent (HCPYA) and was good in the other datasets and sessions; across the UKB sessions good; across the ABCD sessions poor (Results)",
+  "consistency across runs was fair in the ABCD at baseline, Year 2, and Year 6, good in the ABCD at Year 4, the HCPA, and the HCPD, and excellent in the HCPYA; across the UKB sessions good; across the ABCD sessions poor (Results)",
   icc_category
 )
 ```
 
-With the UKB and ABCD, we measured reliability across sessions. In the UKB, the ICC of average FD in the resting-state scan across the two sessions was `r format_icc(dplyr::filter(icc, dataset=="ukb"))`, and in the ABCD, the ICC of average FD in the first resting-state run across the four sessions was `r format_icc(dplyr::filter(icc, dataset=="abcd", is.na(ses)))`. By these categories, consistency across runs ranged from fair (ABCD baseline) to excellent (HCPYA) and was good in the other datasets and sessions; consistency across the two UKB sessions was good, and consistency across the four ABCD sessions, which spanned six years, was poor.
+With the UKB and ABCD, we measured reliability across sessions. In the UKB, the ICC of average FD in the resting-state scan across the two sessions was `r format_icc(dplyr::filter(icc, dataset=="ukb"))`, and in the ABCD, the ICC of average FD in the first resting-state run across the four sessions was `r format_icc(dplyr::filter(icc, dataset=="abcd", is.na(ses)))`. By these categories, consistency across runs was fair in the ABCD at baseline, Year 2, and Year 6, good in the ABCD at Year 4, the HCPA, and the HCPD, and excellent in the HCPYA; consistency across the two UKB sessions was good, and consistency across the four ABCD sessions, which spanned six years, was poor.
+
+```{r}
+#| label: check-chart
+#| include: false
+
+# Resting-state runs beyond the axes of fig-chart, as a percentage
+off_chart <- fd_runs |>
+  dplyr::filter(rest) |>
+  dplyr::summarise(pct = 100 * mean(loc > 1), .by = dataset)
+off_chart <- setNames(off_chart$pct, off_chart$dataset)
+check_claim(
+  off_chart[names(off_chart) != "abcd"] < 0.1,
+  "fewer than 0.1% of the resting-state runs of each dataset other than the ABCD averaged more than 1 mm (fig-chart)",
+  off_chart
+)
+```
 
 ::: {#fig-chart}
 ```{r}
@@ -684,7 +764,7 @@ With the UKB and ABCD, we measured reliability across sessions. In the UKB, the 
 targets::tar_read(fig_age_chart)
 ```
 
-Average Motion in Resting-State Scans by **(a)** Age, **(b)** Body-Mass Index (BMI), and **(c)** Sex. In **(a)** and **(b)**, each point is one resting-state run, lines are linear fits within each dataset (shaded bands: \SI{95}{\percent} confidence intervals), and the horizontal bars beneath the points span the central \SI{95}{\percent} (2.5th to 97.5th percentiles) of each dataset's age or BMI, so some points lie beyond the bars. In **(c)**, violins show the distribution of run-wise framewise displacement for each sex, and points and lines mark the median and interquartile range. For reference, **(d)** shows the average framewise displacement in the MRIQC dataset: dots mark percentiles (the highest percentile is not shown), the shaded shape shows the density, and the thick and thin lines span the central \SI{66}{\percent} and \SI{95}{\percent} of values.
+Average Motion in Resting-State Scans by **(a)** Age, **(b)** Body-Mass Index (BMI), and **(c)** Sex. In **(a)** and **(b)**, each point is one resting-state run, lines are linear fits within each dataset (shaded bands: \SI{95}{\percent} confidence intervals), and the horizontal bars beneath the points span the central \SI{95}{\percent} (2.5th to 97.5th percentiles) of each dataset's age or BMI, so some points lie beyond the bars. In **(c)**, violins show the distribution of run-wise framewise displacement for each sex, and points and lines mark the median and interquartile range. Runs that averaged more than \SI{1}{\milli\meter} (\SI{`r round(off_chart[["abcd"]])`}{\percent} of the ABCD's and fewer than \SI{0.1}{\percent} of each other dataset's) are not shown. For reference, **(d)** shows the average framewise displacement in the MRIQC dataset: dots mark percentiles (the highest percentile is not shown), the shaded shape shows the density, and the thick and thin lines span the central \SI{66}{\percent} and \SI{95}{\percent} of values.
 :::
 
 Overall, the amount of motion in these datasets was comparable to that observed in the MRIQC aggregation of over 1.2 million scans (compare @fig-chart d to @fig-chart a-c), although most MRIQC scans were acquired with longer TRs than the datasets surveyed here, so this comparison is approximate (@sec-limitations). Crucially, because motion is both trait-like and demographically structured, exclusion based on motion is unlikely to operate randomly across participants. Instead, it preferentially removes individuals drawn from specific age groups, body compositions, and, to a lesser extent, sex categories.
@@ -796,7 +876,19 @@ lost_drop <- lost_by_cohort |>
   dplyr::mutate(drop = 100 * (`FALSE` - `TRUE`))
 drop_range <- round(range(lost_drop$drop[lost_drop$dataset != "spacetop"]))
 drop_spacetop <- round(max(lost_drop$drop[lost_drop$dataset == "spacetop"]))
-lenient_max <- sprintf("%.1f", 100 * max(lost_by_cohort$lenient))
+# Percent excluded under the lenient regime (raw motion), for the first two ABCD
+# sessions and for all other rows
+lenient_lost <- lost_by_cohort |>
+  dplyr::filter(!filtered) |>
+  dplyr::mutate(early = dataset == "abcd" & group %in% c("Baseline", "Year2"))
+lenient_early <- sprintf(
+  "%.1f",
+  100 * range(lenient_lost$lenient[lenient_lost$early])
+)
+lenient_other <- sprintf(
+  "%.1f",
+  100 * max(lenient_lost$lenient[!lenient_lost$early])
+)
 ```
 
 ```{r}
@@ -813,6 +905,18 @@ check_claim(
   "in the ABCD, exclusion was highest at baseline and Year 2 and declined at Years 4 and 6 (Results)",
   with(abcd_strict, setNames(strict, paste(type, group)))
 )
+
+# Reductions from filtering: the ABCD's resting-state runs after baseline,
+# against every other row
+follow_up_rest <- with(
+  lost_drop,
+  dataset == "abcd" & type == "Rest" & group != "Baseline"
+)
+check_claim(
+  min(lost_drop$drop[follow_up_rest]) > max(lost_drop$drop[!follow_up_rest]),
+  "reductions from filtering were largest for the resting-state runs of the ABCD's follow-up sessions (Results)",
+  with(lost_drop, setNames(drop, paste(dataset, group, type)))
+)
 ```
 
 ::: {#fig-lost}
@@ -824,18 +928,18 @@ check_claim(
 targets::tar_read(fig_lost_by_cohort)
 ```
 
-Rates of Exclusion Before and After Respiratory Filtering. Points mark the percentage of resting-state (blue) or task (orange) runs that the strict regime (@sec-thresholding) would exclude, based on raw (filled) or notch-filtered (open) framewise displacement; for the ABCD, the filter used the bands of the ABCD Community Collection rather than bands that we estimated. Rows are as in @fig-by-run. The lenient regime excluded at most \SI{`r lenient_max`}{\percent} of runs in any group and so is not shown. Rates for each task and scan under both regimes, with \SI{95}{\percent} intervals, are shown in @fig-lost-detail (raw) and @fig-lost-filtered-detail (filtered).
+Rates of Exclusion Before and After Respiratory Filtering. Points mark the percentage of resting-state (blue) or task (orange) runs that the strict regime (@sec-thresholding) would exclude, based on raw (filled) or notch-filtered (open) framewise displacement; for the ABCD, the filter used the bands of the ABCD Community Collection rather than bands that we estimated. Rows are as in @fig-by-run. The lenient regime, which excluded far fewer runs, is not shown. Rates for each task and scan under both regimes, with \SI{95}{\percent} intervals, are shown in @fig-lost-detail (raw) and @fig-lost-filtered-detail (filtered).
 :::
 
 To quantify the practical consequences of motion-based quality control, we simulated exclusion under two commonly used regimes: a "lenient" and a "strict" threshold (@sec-thresholding). Across datasets, motion-related exclusion rates were substantial and highly variable, indicating that identical thresholds can produce dramatically different levels of data loss depending on cohort characteristics (@fig-lost).
 
-Under the strict regime, more than half of the runs would be excluded in several datasets. In the UKB, where each participant had one task run per session, strict thresholds would exclude the task data of over \SI{80}{\percent} of participants, substantially reducing the usable sample size. In contrast, only \SIrange{`r strict_pct(dataset == "spacetop", fn = min)`}{`r strict_pct(dataset == "spacetop", fn = max)`}{\percent} of SpaceTop runs would be excluded, highlighting the low motion of this smaller, intensively sampled cohort (although its shorter TR also lowers framewise displacement; @sec-limitations). In the ABCD, exclusion was highest at baseline and Year 2 (at baseline, \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest")`}{\percent} of resting-state and \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Task")`}{\percent} of task runs) and declined at Years 4 and 6 (\SIrange{`r strict_pct(dataset == "abcd", group == "Year6", fn = min)`}{`r strict_pct(dataset == "abcd", group == "Year6", fn = max)`}{\percent} by Year 6), consistent with the high motion observed in younger participants. The lenient regime, by contrast, excluded at most \SI{`r lenient_max`}{\percent} of runs in any group (@fig-lost; rates for individual tasks and scans are shown in @fig-lost-detail).
+Under the strict regime, more than half of the runs would be excluded in several datasets. In the UKB, where each participant had one task run per session, strict thresholds would exclude the task data of over \SI{80}{\percent} of participants, substantially reducing the usable sample size. In contrast, only \SIrange{`r strict_pct(dataset == "spacetop", fn = min)`}{`r strict_pct(dataset == "spacetop", fn = max)`}{\percent} of SpaceTop runs would be excluded, highlighting the low motion of this smaller, intensively sampled cohort (although its shorter TR also lowers framewise displacement; @sec-limitations). In the ABCD, exclusion was highest at baseline and Year 2 (at baseline, \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest")`}{\percent} of resting-state and \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Task")`}{\percent} of task runs) and declined at Years 4 and 6 (\SIrange{`r strict_pct(dataset == "abcd", group == "Year6", fn = min)`}{`r strict_pct(dataset == "abcd", group == "Year6", fn = max)`}{\percent} by Year 6), consistent with the high motion observed in younger participants. The lenient regime, by contrast, excluded \SIrange{`r lenient_early[1]`}{`r lenient_early[2]`}{\percent} of runs in the first two ABCD sessions and at most \SI{`r lenient_other`}{\percent} in any other group (rates for individual tasks and scans are shown in @fig-lost-detail).
 
 These results demonstrate that motion thresholds do not operate uniformly across studies. Instead, they interact with the demographic and behavioral composition of each cohort to determine the effective analytic sample.
 
 ### Impact of Respiratory Filtering
 
-Because respiratory-related "pseudo-motion" may inflate framewise displacement in adults, we repeated all exclusion analyses using notch-filtered motion parameters (@sec-filter). Removing frequencies associated with respiration reduced strict exclusion in every dataset (@fig-lost), by `r drop_range[1]`--`r drop_range[2]` percentage points in all groups except SpaceTop, where the reduction was at most `r drop_spacetop` points. Reductions were largest in the ABCD (e.g., from \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest")`}{\percent} to \SI{`r strict_pct(dataset == "abcd", group == "Baseline", type == "Rest", filtered = TRUE)`}{\percent} of resting-state runs at baseline), whose motion parameters were filtered with the ABCC's bands rather than with bands that we estimated, but they were also substantial in the adult cohorts (e.g., UKB resting state at session 2: \SI{`r strict_pct(dataset == "ukb", group == "Session 2", type == "Rest")`}{\percent} to \SI{`r strict_pct(dataset == "ukb", group == "Session 2", type == "Rest", filtered = TRUE)`}{\percent}). This suggests that a portion of motion-based exclusion may be driven by physiological artifacts rather than mechanical head movement, and that preprocessing decisions can meaningfully alter participant retention.
+Because respiratory-related "pseudo-motion" may inflate framewise displacement in adults, we repeated all exclusion analyses using notch-filtered motion parameters (@sec-filter). Removing frequencies associated with respiration reduced strict exclusion in every dataset (@fig-lost), by `r drop_range[1]`--`r drop_range[2]` percentage points in all groups except SpaceTop, where the reduction was at most `r drop_spacetop` points. Reductions were largest for the resting-state runs of the ABCD's follow-up sessions (e.g., from \SI{`r strict_pct(dataset == "abcd", group == "Year2", type == "Rest")`}{\percent} to \SI{`r strict_pct(dataset == "abcd", group == "Year2", type == "Rest", filtered = TRUE)`}{\percent} in Year 2), whose motion parameters were filtered with the ABCC's bands rather than with bands that we estimated, but they were also substantial in the adult cohorts (e.g., UKB resting state at session 2: \SI{`r strict_pct(dataset == "ukb", group == "Session 2", type == "Rest")`}{\percent} to \SI{`r strict_pct(dataset == "ukb", group == "Session 2", type == "Rest", filtered = TRUE)`}{\percent}). This suggests that a portion of motion-based exclusion may be driven by physiological artifacts rather than mechanical head movement, and that preprocessing decisions can meaningfully alter participant retention.
 
 ::: {#fig-lost-by-group}
 ```{r}
@@ -973,8 +1077,8 @@ multiplier_at <- function(ds, thr) {
 }
 usable_01 <- dplyr::filter(cost_usable, dplyr::near(threshold, 0.1))$cost_prop
 check_claim(
-  round(multiplier_at("abcd", 0.2), 1) == 1.5,
-  "ABCD at 0.2 mm: by about half (a factor of approximately 1.5) (Results)",
+  round(multiplier_at("abcd", 0.2), 1) == 1.9,
+  "ABCD at 0.2 mm: nearly doubled (a factor of approximately 1.9) (Results)",
   multiplier_at("abcd", 0.2)
 )
 check_claim(
@@ -994,7 +1098,7 @@ check_claim(
 )
 ```
 
-To estimate the cost of a study, we set a target sample size as the number of participants within each dataset. In ABCD, applying a common threshold of \SI{0.2}{\milli\meter} average framewise displacement increased the required recruitment budget by about half (a factor of approximately 1.5) to reach the target usable sample size (@fig-cost a). A stricter threshold of \SI{0.1}{\milli\meter} increased costs by approximately an order of magnitude. In the UKB, applying the same \SI{0.1}{\milli\meter} threshold would result in more than a 20-fold increase in the cost required to achieve the desired sample size. Under fixed budgets, applying a \SI{0.1}{\milli\meter} threshold would result in less than one in four recruited participants contributing usable data (@fig-cost b). Thus, estimated budgets depend heavily on expected exclusion rates, which can vary substantially across datasets and populations.
+To estimate the cost of a study, we set a target sample size as the number of participants within each dataset. In ABCD, applying a common threshold of \SI{0.2}{\milli\meter} average framewise displacement nearly doubled the recruitment budget required to reach the target usable sample size (a factor of approximately 1.9; @fig-cost a). A stricter threshold of \SI{0.1}{\milli\meter} increased costs by approximately an order of magnitude. In the UKB, applying the same \SI{0.1}{\milli\meter} threshold would result in more than a 20-fold increase in the cost required to achieve the desired sample size. Under fixed budgets, applying a \SI{0.1}{\milli\meter} threshold would result in less than one in four recruited participants contributing usable data (@fig-cost b). Thus, estimated budgets depend heavily on expected exclusion rates, which can vary substantially across datasets and populations.
 
 ```{r}
 #| label: accdata
@@ -1013,7 +1117,7 @@ Next, we examined the impact of exclusion rates on the framework's estimate of p
 fig_power
 ```
 
-Statistical Power for Brain-Wide Association Study. Shading gives the power to detect a correlation (y-axis) with a given number of participants (x-axis, log scale; two-sided test, $\alpha = 0.05$). Vertical lines mark the number of participants with a first resting-state run, before exclusion ("none") and after excluding those whose first resting-state run fails the lenient or strict regime (@sec-thresholding), so they can be smaller than the dataset sizes in @tbl-demographics. Line type marks the exclusion regime ("Exclusion Strategy" in the legend), and color marks whether exclusion was based on framewise displacement computed from raw (Filtered: FALSE) or notch-filtered (Filtered: TRUE) motion parameters (@sec-filter); the "none" line does not depend on filtering, so its two colors coincide. The lenient regime never excludes many participants, so the "none" and "lenient" lines are overplotted.
+Statistical Power for Brain-Wide Association Study. Shading gives the power to detect a correlation (y-axis) with a given number of participants (x-axis, log scale; two-sided test, $\alpha = 0.05$). Vertical lines mark the number of participants with a first resting-state run, before exclusion ("none") and after excluding those whose first resting-state run fails the lenient or strict regime (@sec-thresholding), so they can be smaller than the dataset sizes in @tbl-demographics. Line type marks the exclusion regime ("Exclusion Strategy" in the legend), and color marks whether exclusion was based on framewise displacement computed from raw (Filtered: FALSE) or notch-filtered (Filtered: TRUE) motion parameters (@sec-filter); the "none" line does not depend on filtering, so its two colors coincide. Except in the ABCD at baseline and Year 2, the lenient regime excludes few participants, so the "none" and "lenient" lines are overplotted.
 :::
 
 ::: {#fig-performance}
@@ -1284,26 +1388,26 @@ This survey also points to a potential avenue for improving future datasets, whi
 #| label: check-abcc
 #| include: false
 
-# The ABCD release's resting-state motion minus ABCC's: the mean difference by
-# session, and the sessions in which ABCD's exceeds ABCC's by more than 0.5 mm
-# as a share of the ABCD scans analysed.
+# The ABCD release's resting-state motion minus the ABCC's, both averaged over
+# the runs of a participant's session: the mean difference at each session, and
+# the share of these sessions in which the two differ by more than 0.5 mm.
 abcc_summary <- targets::tar_read(abcc_vs_abcd_summary)
-abcc_gap <- dplyr::filter(abcc_summary, ses == "All")
+abcc_all <- dplyr::filter(abcc_summary, ses == "All")
 abcc_sessions <- dplyr::filter(abcc_summary, ses != "All")
 abcc_diff <- setNames(abcc_sessions$mean_diff, abcc_sessions$ses)
 check_claim(
-  c(abcc_diff[["Baseline"]] > 0, abcc_diff[names(abcc_diff) != "Baseline"] < 0),
-  "on average, motion in the standard ABCD dataset was larger than in the ABCC at Baseline and smaller at later sessions (Discussion)",
+  abcc_diff < 0,
+  "on average, motion in the standard ABCD dataset was smaller than in the ABCC at every session (Discussion)",
   abcc_diff
 )
 check_claim(
-  abcc_gap$n_over / abcc_gap$n_runs < 0.01,
-  "less than 1% of the ABCD scans analyzed here (Discussion)",
-  abcc_gap$n_over / abcc_gap$n_runs
+  abcc_all$n_differ / abcc_all$n_compared < 0.01,
+  "the two differed by more than 0.5 mm in less than 1% of the imaging sessions compared (Discussion)",
+  abcc_all$n_differ / abcc_all$n_compared
 )
 ```
 
-For these analyses, we used the ABCD Community Collection\ [@feczko2021adolescent], which is released in parallel with the standard ABCD dataset. On average, motion in the standard ABCD dataset was larger than in the ABCC at Baseline and smaller at later sessions, and it exceeded the ABCC's by more than \SI{0.5}{\milli\meter} in approximately `r signif(abcc_gap$n_over, 1)` scans (@sec-abcc-vs-abcd). This amounts to less than \SI{1}{\percent} of the ABCD scans analyzed here, and so we suspect that the trends shown here will be largely consistent across derivative collections.
+For these analyses, we used the ABCD Community Collection\ [@feczko2021adolescent], which is released in parallel with the standard ABCD dataset. On average, motion in the standard ABCD dataset was smaller than in the ABCC at every session (by \SIrange{`r sprintf("%.2f", min(-abcc_diff))`}{`r sprintf("%.2f", max(-abcc_diff))`}{\milli\meter}). However, the two differed by more than \SI{0.5}{\milli\meter} in less than \SI{1}{\percent} of the `r format(abcc_all$n_compared, big.mark = ",")` imaging sessions compared (@sec-abcc-vs-abcd), and so we suspect that the trends shown here will be largely consistent across derivative collections.
 
 Beyond the overall magnitude of motion, the temporal structure of motion within scans has practical consequences that deserve attention. Across datasets, motion tended to increase throughout sessions. A drift pattern means that exclusion based on average framewise displacement will disproportionately penalize longer scans, since later frames contribute disproportionately to the mean. This leads to a situation in which studies that collect more data per participant may face higher exclusion rates, thereby counteracting the statistical benefits of longer acquisition\ [@ooi_longer_2025]. Similarly, the task-correlated motion observed across several datasets, visible as sharp spikes at button presses and elevated motion during specific task blocks, implies that exclusion rates will differ systematically between tasks even within the same participant and session. A participant retained for resting-state analysis may be excluded from task analysis, or vice versa, introducing inconsistencies in sample composition that are rarely reported. Note also that our displays of task-correlated motion (@fig-by-time b, c; @fig-all-by-time-hcpya through @fig-all-by-time-spacetop) show a conservative view of the effect, as no effort was made to account for variable task timing by aligning the motion timecourses across participants. These patterns collectively argue for exclusion criteria adapted to scan type, task structure, and acquisition length, rather than applied uniformly.
 
