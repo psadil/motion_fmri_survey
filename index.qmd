@@ -550,6 +550,8 @@ To test whether differences in accuracy could reflect differences in phenotypic 
 
 We tested the differences in accuracy between the groups' models with permutations that refit the models. The 18 phenotypes were predicted from the same participants, connectivity, and cross-validation splits, and the two groups shared most of their participants, so the phenotypes' differences in accuracy are correlated. Tests that treat phenotypes as independent, such as a binomial (sign) test of how many phenotypes favor one group or a $t$-test of their mean difference, therefore do not control the rate of false positives (@sec-permutation), a problem that @zeng_spurious_2026 documented for tests across cross-validation folds and repetitions. Each of `r format(permutation_tests$settings$n_perm, big.mark = ",")` permutations shuffled average framewise displacement across participants, re-formed the two groups, and refit both groups' models (600 training participants, \SI{58}{\minute} of data) over `r permutation_tests$settings$n_splits` of the 50 splits. Families exchanged values as blocks with families of the same composition (e.g., a pair of monozygotic twins and one other sibling), and within a family, values moved only among monozygotic twins, among dizygotic twins, or among the other members\ [a simplification of multi-level block permutation, @winkler_multilevel_2015]. The test statistic was the mean difference in accuracy across phenotypes (high minus low motion). $p$-values are two-sided, $(1 + b)/(1 + P)$, where $b$ is the number of the $P$ permutations whose statistic was at least as large in absolute value as the observed statistic\ [@phipson_permutation_2010]. Estimates average over all 50 splits, whereas $p$-values compare the observed statistic over the `r permutation_tests$settings$n_splits` refit splits with its permutation distribution. Intervals invert the test, assuming that a difference between the groups only shifts the permutation distribution: they run from the estimate minus the 97.5th percentile of the permutation distribution to the estimate minus its 2.5th percentile. The same permutations tested the comparisons in @sec-spread and each phenotype separately, with familywise error controlled by the single-step maximum statistic\ [@westfall_resampling_1993]. They also gave each group's accuracy had the same number of participants been excluded at random. In each permutation, the participants with the lowest (or the highest) shuffled framewise displacement form a random subset of the pool, of the groups' size and with families kept together, so comparing a group with these pseudo-groups compares excluding the participants who moved most (or least) with excluding as many participants at random. Each adjusted analysis was tested with its own permutations, in which the groups were re-formed from shuffled values but each participant was adjusted for their own average framewise displacement.
 
+Because the four runs that defined the HCPYA's motion groups also provided the connectivity, none of these analyses can tell whether the groups differed in accuracy because of who their participants were or because of the motion in their scans. We therefore made three further comparisons in the baseline session of the ABCD, whose many participants, wide range of motion, and repeated runs allowed us to vary the two separately: children who moved less versus more, as in the HCPYA; the cleanest versus the noisiest resting-state run of the same children, which holds the participants fixed; and children who moved less versus more during that session's task runs, in resting-state runs matched on motion, which holds the motion in the scans fixed (see @sec-abcd-motion-groups).
+
 ## Statistical Reporting Conventions
 
 For reporting parameter estimates, we follow the recommendations of @louis_effective_2008 and report the estimate with \SI{95}{\percent} confidence intervals in surrounding subscripts.
@@ -1381,6 +1383,90 @@ The groups also differed in how quickly performance approached its maximum, whic
 
 Because accuracy is a correlation, it is higher when a phenotype varies more, so the high-motion advantage could reflect more variable phenotypes rather than more learnable brain--behavior relationships. However, phenotypes were only slightly more variable in the high-motion group (@fig-spread a; @tbl-spread). After age and sex were regressed out, standard deviations were larger for `r spread_omnibus$n_above` of the 18 phenotypes, by \SI{`r percent(spread_omnibus$geomean_ratio - 1)`}{\percent} on average (geometric mean ratio: `r with_interval(spread_omnibus$geomean_ratio, spread_omnibus$conf.low, spread_omnibus$conf.high)`, permutation $p = `r sprintf("%.3f", spread_omnibus$p.value)`$). Correcting for these differences accounted for only \SI{`r percent(motion_comparison$explained$estimate)`}{\percent} of the difference in accuracy between the groups' models (@fig-spread b), and reweighting the high-motion group's participants to match the low-motion group's distribution of each phenotype accounted for \SIrange{`r percent(reweighting_explained[1])`}{`r percent(reweighting_explained[2])`}{\percent}, depending on how flexibly the weights were modeled. The rest of the difference could reflect the groups' models, if training on high-motion participants produced better models, or the groups' participants, if high-motion participants were easier to predict for reasons other than spread. When both groups' models predicted the `r n_model_shared` participants who belonged to both groups, which holds the test participants fixed, the high-motion models were only slightly more accurate (`r accuracy_difference("shared")`, permutation `r permutation_p("shared")`), accounting for \SI{`r difference_shares[["models"]]`}{\percent} of the difference. The remaining \SI{`r difference_shares[["beyond_spread"]]`}{\percent} came from which participants each group contained, beyond the spread of their phenotypes: the spread-corrected difference exceeded the difference among the shared participants by `r accuracy_difference("beyond_spread")` (permutation `r permutation_p("beyond_spread")`). Participants in only the high-motion group tended to be predicted better than participants in only the low-motion group (mean $r$ of `r mean_accuracy("r_exclusive_high")` vs. `r mean_accuracy("r_exclusive_low")`), although with only `r n_model_group - n_model_shared` participants in each, this difference was uncertain (permutation `r permutation_p("exclusive")`). Average framewise displacement alone also predicted phenotypes better in the high-motion group (mean $r$ of `r mean_accuracy("r_fd_high")` vs. `r mean_accuracy("r_fd_low")`; @fig-spread c).
 
+```{r}
+#| label: abcd-motion-values
+
+# Prediction accuracy with less and more motion in the ABCD
+# (@sec-abcd-motion-groups), in three comparisons: c1, the children who moved
+# least and most; c2, the cleanest and noisiest runs of the same children; c3,
+# the children who moved least and most during the task runs, in resting-state
+# runs matched on motion. All are from the baseline session. Differences are
+# more minus less motion.
+abcc_design <- targets::tar_read(abcc_design)
+abcc_tests <- targets::tar_read(abcc_tests)
+n_perm_abcd <- unique(abcc_tests$tests$n_perm)
+stopifnot(length(n_perm_abcd) == 1)
+n_measures_abcd <- dplyr::n_distinct(abcc_tests$by_measure$measure)
+abcd_test <- function(contrast, adjustment = "none", statistic = "gap") {
+  x <- dplyr::filter(
+    abcc_tests$tests,
+    .data$contrast == .env$contrast,
+    .data$adjustment == .env$adjustment,
+    .data$statistic == .env$statistic
+  )
+  stopifnot(nrow(x) == 1)
+  x
+}
+abcd_difference <- function(...) {
+  x <- abcd_test(...)
+  with_interval(x$estimate, x$conf.low, x$conf.high, digits = 3)
+}
+abcd_p <- function(...) format_p(abcd_test(...)$p.value)
+# A column of abcc_design$groups for the two groups of a comparison
+abcd_groups <- function(contrast, column) {
+  x <- dplyr::filter(abcc_design$groups, .data$contrast == .env$contrast)
+  stopifnot(setequal(x$group, c("low", "high")))
+  setNames(x[[column]], x$group)
+}
+n_children_abcd <- function(contrast) {
+  n <- unique(abcd_groups(contrast, "n_children"))
+  stopifnot(length(n) == 1)
+  format(n, big.mark = ",")
+}
+```
+
+```{r}
+#| label: check-abcd-motion
+#| include: false
+
+hcpya_gap <- difference("fold")$estimate
+abcd_gaps <- dplyr::filter(
+  abcc_tests$tests,
+  adjustment == "none",
+  statistic == "gap"
+)
+abcd_gap <- setNames(abcd_gaps$estimate, abcd_gaps$contrast)
+abcd_gap_p <- setNames(abcd_gaps$p.value, abcd_gaps$contrast)
+abcd_between <- dplyr::filter(abcd_gaps, contrast != "c2")
+check_claim(
+  (abcd_gap_p < 0.05) == (names(abcd_gap_p) == "c2"),
+  "ABCD: accuracy differed beyond chance between the same children's runs, but not between children (Results, Discussion, Limitations)",
+  abcd_gap_p
+)
+check_claim(
+  abcd_gap[["c2"]] < 0,
+  "ABCD: the same children were predicted less accurately from their noisiest run (Results, Discussion)",
+  abcd_gap[["c2"]]
+)
+check_claim(
+  abs(abcd_gap[["c1"]] / hcpya_gap - 1) < 0.5,
+  "ABCD: the difference between the children who moved most and least was similar in size to the HCPYA's (Results)",
+  abcd_gap[["c1"]] / hcpya_gap
+)
+check_claim(
+  abs(abcd_gap[["c3"]]) < 0.005,
+  "ABCD: in matched runs, children who moved more during the task runs were predicted about as accurately as children who moved less (Results)",
+  abcd_gap[["c3"]]
+)
+check_claim(
+  abcd_between$conf.low < 0 & abcd_between$conf.high > hcpya_gap,
+  "ABCD: the intervals of both comparisons between children include zero and the HCPYA's difference (Results, Discussion, Limitations)",
+  c(low = abcd_between$conf.low, high = abcd_between$conf.high)
+)
+```
+
+These analyses leave open whether the high-motion advantage came from who the participants were or from the motion in their scans. In the baseline session of the ABCD, which has more participants and a wider range of motion, we varied the two separately (@sec-abcd-motion-groups; @fig-abcd-motion-groups). Averaged across `r n_measures_abcd` cognitive and behavioral phenotypes, the children who moved most were predicted more accurately than the children who moved least (`r abcd_difference("c1")`, permutation `r abcd_p("c1")`; `r n_children_abcd("c1")` children per group), a difference similar in size to the HCPYA's but not distinguishable from chance. The same children, however, were predicted less accurately from their noisiest run than from their cleanest (`r abcd_difference("c2")`, permutation `r abcd_p("c2")`; `r n_children_abcd("c2")` children), and this held for `r n_measures_abcd - abcd_test("c2")$n_above` of the `r n_measures_abcd` phenotypes. Children who moved more during that session's task runs were predicted about as accurately as children who moved less when their resting-state runs were matched on motion (`r abcd_difference("c3")`, permutation `r abcd_p("c3")`; `r n_children_abcd("c3")` pairs), although the interval includes a difference as large as the HCPYA's. Motion in a scan therefore lowered accuracy rather than raising it, so the high-motion advantage is unlikely to come from noisier data. Whether it comes from who the high-motion participants are remains uncertain.
+
 # Discussion
 
 The results of this survey reveal a sobering reality for large-scale fMRI research: standard quality-control procedures, when applied strictly, can lead to the exclusion of substantial portions of data, ultimately biasing analyses. That quality- or motion-based exclusion can negatively impact inferences by shifting sample composition is not novel\ [@cosgrove_limits_2022; @nebel_accounting_2022; @peverill_balancing_2025; @gard_weight_2023]; rather, the present contribution emphasizes the scale of this problem in contemporary large datasets. For example, in the UK Biobank, strict motion thresholds could discard over \SI{75}{\percent} of the functional imaging data. Motion was consistent within participants across runs, tasks, and sessions, although less so over the six years of ABCD follow-up, and it was systematically related to other participant characteristics. Excluding participants based on motion therefore introduces a tension in all datasets analyzed here, a tension between biasing results by including low-quality (high motion) data and biasing results by systematically shifting the composition of sample populations.
@@ -1456,7 +1542,7 @@ Although there is substantial motion in these datasets, and although commonly ap
 
 <!-- NOTE FOR AUTHORS: this paragraph was redrafted after the comparisons with random exclusion and the motion-adjusted models (Sections 3.4 and A.9). Its second sentence was: "Consider the difference in predictive performance between high- versus low-motion participants; high-motion participants tended to yield higher predictive performance (@fig-performance)." Its fourth sentence ended at "(@sec-spread)." Its last sentence was: "Rather, it is consistent with exclusion of high-motion individuals removing a non-random, behaviorally distinct subgroup." -->
 
-Overall, the relative risk of bias from including versus excluding high-motion participants remains unresolved. Consider predictive performance. Excluding the participants who moved most made phenotypes less predictable than excluding as many participants at random, whereas excluding those who moved least made no difference, so high-motion participants tended to yield higher predictive performance (@fig-performance). This advantage was not explained by greater phenotypic variability, which was slight in the high-motion group, nor by better models: when both groups' models predicted the same participants, they were nearly equally accurate. Instead, most of the advantage came from which participants each group contained, beyond the spread of their phenotypes (@sec-spread), and much of it was linked to motion itself: adjusting the models for average motion, whether in the phenotypes or in the connectivity features, reduced the advantage and removed most of the low-motion group's deficit relative to random exclusion (@sec-motion-adjustment). This pattern is not surprising, as head motion is not purely random noise but is systematically associated with behavioral phenotypes, providing learnable structure that prediction models can exploit. For example, among the participants in these analyses, average motion has a rank correlation of $`r motion_rank_correlation("CardSort_Unadj")`$ with Card Sorting performance and $`r motion_rank_correlation("DDisc_AUC_40K")`$ with the area under the delay discounting curve for evaluation of \$40k (Delay Discounting), and average motion alone predicted several phenotypes, more accurately in the high-motion group. Importantly, this result does not indicate superior data quality in high-motion participants. Rather, excluding high-motion participants removed variation that motion shares with both behavior and connectivity, and with it some of the apparent predictability of behavior. These analyses cannot tell whether that variation reflects artifacts that track behavior or brain--behavior relationships that covary with motion, because average motion indexes both.
+Overall, the relative risk of bias from including versus excluding high-motion participants remains unresolved. Consider predictive performance. Excluding the participants who moved most made phenotypes less predictable than excluding as many participants at random, whereas excluding those who moved least made no difference, so high-motion participants tended to yield higher predictive performance (@fig-performance). This advantage was not explained by greater phenotypic variability, which was slight in the high-motion group, nor by better models: when both groups' models predicted the same participants, they were nearly equally accurate. Instead, most of the advantage came from which participants each group contained, beyond the spread of their phenotypes (@sec-spread), and much of it was linked to motion itself: adjusting the models for average motion, whether in the phenotypes or in the connectivity features, reduced the advantage and removed most of the low-motion group's deficit relative to random exclusion (@sec-motion-adjustment). This pattern is not surprising, as head motion is not purely random noise but is systematically associated with behavioral phenotypes, providing learnable structure that prediction models can exploit. For example, among the participants in these analyses, average motion has a rank correlation of $`r motion_rank_correlation("CardSort_Unadj")`$ with Card Sorting performance and $`r motion_rank_correlation("DDisc_AUC_40K")`$ with the area under the delay discounting curve for evaluation of \$40k (Delay Discounting), and average motion alone predicted several phenotypes, more accurately in the high-motion group. Importantly, this result does not indicate superior data quality in high-motion participants. Rather, excluding high-motion participants removed variation that motion shares with both behavior and connectivity, and with it some of the apparent predictability of behavior. These analyses cannot tell whether that variation reflects artifacts that track behavior or brain--behavior relationships that covary with motion, because average motion indexes both. We tested this more directly in the baseline session of the ABCD (@sec-abcd-motion-groups). When the same children were compared across their own runs, connectivity from their noisiest run predicted behavior less accurately than connectivity from their cleanest, so additional motion during a scan cost accuracy rather than adding to it. This agrees with a study of associations between traits and connectivity in the ABCD, in which, after censoring, motion rarely inflated the associations but still often weakened them\ [@kay_motion_2025]. The high-motion advantage is therefore unlikely to come from noisier data. It could still reflect who the high-motion participants are, but the ABCD did not show that either: children who moved more during the task runs were not predicted better once their resting-state runs were matched on motion. Both comparisons between children remain uncertain, however. The advantage of the children who moved most could not be distinguished from chance even with `r n_children_abcd("c1")` children per group, and the comparison of matched runs was too imprecise to rule out an advantage as large as the one in the HCPYA.
 
 Finally, it is important to contextualize the high exclusion rates reported here by noting that strict FD thresholds do not account for the efficacy of modern denoising techniques. For example, the UK Biobank pipeline utilizes ICA-FIX, which automatically identifies and removes noise components from the data\ [@griffanti_ica_2014]. This removal allows ICA-FIX to recover usable signal from scans that might otherwise be discarded based solely on raw motion metrics, performing a sort of "soft-censoring" on the data. This suggests that although most UKB participants would fail a "strict" motion criterion, a substantially larger fraction may still contribute valid data after aggressive denoising. At present, however, the usable limit of data heavily influenced by motion remains difficult to quantify. Consider also that the HCPYA dataset, one of the field's most widely used resources, was recently re-released with a new denoising procedure that augments ICA-FIX with a temporal ICA-based approach\ [@glasser_using_2018; @yang_automating_2024], underscoring that ICA-FIX alone does not remove all sources of structured noise. Additional research is needed to establish how much motion can be tolerated under contemporary preprocessing pipelines and how such denoising affects downstream analyses.
 
@@ -1480,7 +1566,7 @@ Motion-corrupted data biases results, and yet motion-based exclusion disproporti
 
 ## Limitations {#sec-limitations}
 
-Several limitations of the present analysis should be acknowledged. First, framewise displacement was used as the primary motion metric throughout. While FD is the most widely used measure, it is not the only available metric, and its relationship to data quality is imperfect, particularly at sub-second TRs. Because FD is computed between consecutive volumes, its scale also depends on the TR: for the same speed of movement, FD is smaller at shorter TRs, and a fixed FD threshold is correspondingly more lenient. Five of the six datasets were acquired with TRs between \SI{720}{\milli\second} and \SI{800}{\milli\second}, and the one cross-dataset contrast we tested statistically (ABCD vs. HCPD) compared datasets with the same TR. SpaceTop, however, was acquired with a TR of \SI{460}{\milli\second}, and most MRIQC scans were acquired with TRs of \SI{1.5}{\second} or longer, so comparisons of FD, and of the exclusion rates that fixed thresholds produce, between datasets with different TRs should be interpreted with caution. Second, the cost and predictive performance estimates relied on an extrapolation with the framework by @ooi_longer_2025 that extended well beyond the amount of scan time on which the underlying model was fit, and so those estimates should be interpreted with caution. Moreover, the comparison of prediction performance between motion groups was conducted only in the HCPYA, a relatively low-motion sample, with groups that differed modestly in average motion. Adjusting the models for average motion reduced the difference between the groups, but the adjustments were linear and estimated within each group, and no adjustment changes which participants each group contained (@sec-motion-adjustment). Because motion is related to other characteristics, such as BMI (@fig-chart), the groups likely also differed in characteristics that were not adjusted. Third, motion is related to multidimensional profiles\ [@bolton_agito_2020], which may color the univariate relationships between motion and participant characteristics reported here. Finally, the present survey is descriptive rather than prescriptive; we quantify the consequences of commonly used motion thresholds and join others in recommending replacing them with data-driven criteria, but we do not derive optimal thresholds, which will necessarily depend on the scientific question, the population, and the preprocessing pipeline employed.
+Several limitations of the present analysis should be acknowledged. First, framewise displacement was used as the primary motion metric throughout. While FD is the most widely used measure, it is not the only available metric, and its relationship to data quality is imperfect, particularly at sub-second TRs. Because FD is computed between consecutive volumes, its scale also depends on the TR: for the same speed of movement, FD is smaller at shorter TRs, and a fixed FD threshold is correspondingly more lenient. Five of the six datasets were acquired with TRs between \SI{720}{\milli\second} and \SI{800}{\milli\second}, and the one cross-dataset contrast we tested statistically (ABCD vs. HCPD) compared datasets with the same TR. SpaceTop, however, was acquired with a TR of \SI{460}{\milli\second}, and most MRIQC scans were acquired with TRs of \SI{1.5}{\second} or longer, so comparisons of FD, and of the exclusion rates that fixed thresholds produce, between datasets with different TRs should be interpreted with caution. Second, the cost and predictive performance estimates relied on an extrapolation with the framework by @ooi_longer_2025 that extended well beyond the amount of scan time on which the underlying model was fit, and so those estimates should be interpreted with caution. Moreover, the main comparison of prediction performance between motion groups was conducted in the HCPYA, a relatively low-motion sample, with groups that differed modestly in average motion. Adjusting the models for average motion reduced the difference between the groups, but the adjustments were linear and estimated within each group, and no adjustment changes which participants each group contained (@sec-motion-adjustment). Because motion is related to other characteristics, such as BMI (@fig-chart), the groups likely also differed in characteristics that were not adjusted. The comparisons in the ABCD included more participants and a wider range of motion, but they used only the baseline session, with at most two \SI{5}{\minute} runs per child, covered only the runs that the ABCC's XCP-D processed, which leave out many of the runs with the most motion, and, between children, were too imprecise to confirm or rule out an advantage of the size seen in the HCPYA (@sec-abcd-motion-groups). Third, motion is related to multidimensional profiles\ [@bolton_agito_2020], which may color the univariate relationships between motion and participant characteristics reported here. Finally, the present survey is descriptive rather than prescriptive; we quantify the consequences of commonly used motion thresholds and join others in recommending replacing them with data-driven criteria, but we do not derive optimal thresholds, which will necessarily depend on the scientific question, the population, and the preprocessing pipeline employed.
 
 ## Conclusions
 
@@ -1977,6 +2063,276 @@ targets::tar_read(fig_motion_adjustment)
 ```
 
 Comparisons of the Motion Groups With and Without Adjustment for Motion. Both groups' models were refit (600 training participants, \SI{58}{\minute} of data) with average framewise displacement regressed from each phenotype along with age and sex (orange triangles) or from each connectivity feature (green squares), and are compared with the main analysis (blue circles). **(a)** Mean difference across the 18 phenotypes in accuracy averaged over test folds (Fisher $z$, as in @fig-performance): high minus low motion, and each group minus the mean of its pseudo-groups under random exclusion. **(b)** The comparisons of @fig-spread b, from predictions pooled across the test folds of each split: all test participants, after correcting the high-motion accuracy to the low-motion spread, the participants in both groups, the part beyond spread (the spread-corrected difference minus the difference among the shared participants), and the participants in only one group. Points average 50 splits, and bars are \SI{95}{\percent} intervals from each analysis's `r format(n_perm_adjusted, big.mark = ",")` permutations.
+:::
+
+\clearpage
+
+## Motion Groups in the ABCD {#sec-abcd-motion-groups}
+
+```{r}
+#| label: abcd-motion-details
+
+# Values quoted only in this section
+abcc_fits <- targets::tar_read(abcc_fits)
+abcc_children <- targets::tar_read(abcc_children)
+abcd_random <- dplyr::filter(abcc_tests$random, adjustment == "none")
+abcd_fd <- function(contrast, group, column = "fd") {
+  sprintf("%.2f", abcd_groups(contrast, column)[[group]])
+}
+# The differences between the groups over all of the splits
+abcd_all_splits <- with(
+  dplyr::filter(abcc_fits$effects, adjustment == "none", statistic == "gap"),
+  setNames(estimate, contrast)
+)
+# Mean accuracy (Fisher z) of the models trained and tested on the cleanest
+# (low) or on the noisiest (high) runs, over all of the splits
+abcd_run_accuracy <- function(group, adjustment = "none") {
+  x <- dplyr::filter(
+    abcc_fits$cells,
+    contrast == "c2",
+    .data$adjustment == .env$adjustment,
+    train == .env$group,
+    test == .env$group
+  )
+  stopifnot(nrow(x) == 1)
+  x$z
+}
+# Spread of average FD between children in their cleanest and noisiest runs
+abcd_run_spread <- with(
+  targets::tar_read(abcc_units_c2),
+  c(low = sd(fd[in_low]), high = sd(fd[in_high]))
+)
+# Rank correlation between a child's average FD over the baseline task runs
+# and over each later session's
+abcd_task_fd <- by_run |>
+  dplyr::filter(
+    dataset == "abcd",
+    !filtered,
+    task != "rest",
+    sub %in% abcc_children$sub
+  ) |>
+  dplyr::summarise(fd = mean(loc), .by = c(sub, ses)) |>
+  tidyr::pivot_wider(names_from = ses, values_from = fd)
+abcd_task_stability <- vapply(
+  c(Year2 = "Year2", Year4 = "Year4", Year6 = "Year6"),
+  \(ses) {
+    cor(
+      abcd_task_fd$Baseline,
+      abcd_task_fd[[ses]],
+      method = "spearman",
+      use = "complete.obs"
+    )
+  },
+  numeric(1)
+)
+# How much an adjustment for motion reduced a difference
+abcd_reduction <- function(contrast, adjustment) {
+  x <- dplyr::filter(
+    abcc_tests$reductions,
+    .data$contrast == .env$contrast,
+    .data$adjustment == .env$adjustment,
+    statistic == "gap"
+  )
+  stopifnot(nrow(x) == 1)
+  dplyr::mutate(x, share = estimate / abcd_test(.env$contrast)$estimate)
+}
+# The noisiest minus the cleanest runs' accuracy for the cognitive and the
+# checklist (CBCL) scores, and the highest mean accuracy for the latter
+is_checklist <- function(measure) startsWith(measure, "cbcl")
+abcd_by_kind <- with(
+  dplyr::filter(
+    abcc_tests$by_measure,
+    contrast == "c2",
+    adjustment == "none",
+    statistic == "gap"
+  ),
+  tapply(
+    estimate,
+    ifelse(is_checklist(measure), "checklist", "cognition"),
+    mean
+  )
+)
+abcd_checklist_accuracy <- with(
+  dplyr::filter(
+    abcc_fits$by_measure,
+    contrast == "c2",
+    adjustment == "none",
+    train == test,
+    is_checklist(measure)
+  ),
+  max(tapply(z, train, mean))
+)
+# The smallest difference that a two-sided test at .05 detects with 80% power,
+# given the spread of its permutation distribution
+abcd_detectable <- function(contrasts) {
+  sds <- vapply(contrasts, \(x) abcd_test(x)$null_sd, numeric(1))
+  max((stats::qnorm(0.975) + stats::qnorm(0.8)) * sds)
+}
+```
+
+```{r}
+#| label: check-abcd-motion-details
+#| include: false
+
+n_checklist <- sum(is_checklist(abcc_tests$motion$measure))
+check_claim(
+  c(n_measures_abcd - n_checklist == 14, n_checklist == 11),
+  "ABCD: 14 cognitive and 11 checklist scores",
+  c(all = n_measures_abcd, checklist = n_checklist)
+)
+check_claim(
+  sd(abcc_children$fd_rest) > sd(model_pool$fd),
+  "motion varied more widely in the ABCD than in the HCPYA (also Methods, Results, Limitations)",
+  c(abcd = sd(abcc_children$fd_rest), hcpya = sd(model_pool$fd))
+)
+check_claim(
+  abcd_run_spread[["high"]] > abcd_run_spread[["low"]],
+  "ABCD: motion varied more between children in their noisiest runs",
+  abcd_run_spread
+)
+abcd_matching <- dplyr::filter(abcc_design$matching, contrast == "c3")
+check_claim(
+  abcd_matching$max_abs_fd_difference <= 0.005 &
+    abcd_matching$same_position == 1,
+  "ABCD: matched runs have the same position and differ by at most 0.005 mm",
+  unlist(abcd_matching[c("max_abs_fd_difference", "same_position")])
+)
+abcd_order <- dplyr::filter(abcc_design$positions, contrast == "c2")
+abcd_order <- tapply(
+  abcd_order$n,
+  list(abs(abcd_order$distance), sign(abcd_order$distance)),
+  sum
+)
+check_claim(
+  abcd_order[, "-1"] == abcd_order[, "1"],
+  "ABCD: the noisiest run came after the cleanest as often as before it, at every distance",
+  c(abcd_order)
+)
+check_claim(
+  diff(abcd_groups("c1", "fd")[c("low", "high")]) >
+    diff(range(model_groups$fd)),
+  "ABCD: the children who moved least and most differed more in average motion than the HCPYA's groups",
+  c(
+    abcd = diff(range(abcd_groups("c1", "fd"))),
+    hcpya = diff(range(model_groups$fd))
+  )
+)
+check_claim(
+  c(abcd_random$p_low, abcd_random$p_high) >= 0.05,
+  "ABCD: neither group of children differed from thirds formed at random beyond chance",
+  c(low = abcd_random$p_low, high = abcd_random$p_high)
+)
+for (a in c("fd", "fdconn")) {
+  check_claim(
+    abcd_reduction("c1", a)$p.value < 0.05 &
+      abcd_reduction("c1", a)$share > 0 &
+      abcd_test("c1", a)$p.value >= 0.05,
+    paste(
+      "ABCD: adjusting for motion reduced the difference between children beyond chance:",
+      a
+    ),
+    c(
+      p = abcd_reduction("c1", a)$p.value,
+      share = abcd_reduction("c1", a)$share
+    )
+  )
+  check_claim(
+    abcd_reduction("c2", a)$p.value >= 0.05 &
+      abs(abcd_reduction("c2", a)$share) < 0.2 &
+      abcd_test("c2", a)$p.value < 0.05,
+    paste(
+      "ABCD: adjusting for motion changed the difference between the same children's runs little:",
+      a
+    ),
+    c(
+      p = abcd_reduction("c2", a)$p.value,
+      share = abcd_reduction("c2", a)$share
+    )
+  )
+}
+abcd_parts <- dplyr::filter(
+  abcc_tests$tests,
+  adjustment == "none",
+  statistic %in% c("model", "test")
+)
+check_claim(
+  with(
+    dplyr::filter(abcd_parts, contrast == "c2"),
+    estimate < 0 & p.value < 0.05
+  ),
+  "ABCD: both the models and the test data contributed to the loss in the noisiest runs",
+  with(
+    dplyr::filter(abcd_parts, contrast == "c2"),
+    setNames(p.value, statistic)
+  )
+)
+check_claim(
+  with(
+    dplyr::filter(abcd_parts, contrast == "c3"),
+    abs(estimate) < 0.005 & p.value >= 0.05
+  ),
+  "ABCD: little difference between the models or the test data in matched runs",
+  with(
+    dplyr::filter(abcd_parts, contrast == "c3"),
+    setNames(estimate, statistic)
+  )
+)
+check_claim(
+  abcd_run_accuracy("high", "control") <= abcd_run_accuracy("low", "control"),
+  "ABCD: the noisiest runs carried no more information about how much children moved during the task runs",
+  c(
+    cleanest = abcd_run_accuracy("low", "control"),
+    noisiest = abcd_run_accuracy("high", "control")
+  )
+)
+check_claim(
+  abcd_task_stability > 0.2 & abcd_task_stability < 0.7,
+  "ABCD: motion during the baseline task runs only partly reflected how much children moved in later sessions",
+  abcd_task_stability
+)
+check_claim(
+  abs(abcd_by_kind[["checklist"]]) < abs(abcd_by_kind[["cognition"]]) / 2 &
+    abcd_checklist_accuracy < 0.1,
+  "ABCD: the loss was concentrated in the cognitive scores, and the checklist scores were barely predictable",
+  c(abcd_by_kind, accuracy = abcd_checklist_accuracy)
+)
+check_claim(
+  c(
+    abcd_detectable("c1") > hcpya_gap,
+    abcd_detectable("c3") > hcpya_gap,
+    abcd_detectable("c2") < hcpya_gap
+  ),
+  "ABCD: the comparisons between children could have missed a difference of the HCPYA's size",
+  vapply(c(c1 = "c1", c2 = "c2", c3 = "c3"), abcd_detectable, numeric(1))
+)
+```
+
+The high-motion advantage in the HCPYA could come from the participants, if people who move more are easier to predict, or from the motion in their scans, if motion leaves artifacts in connectivity that track behavior. Comparing the HCPYA's groups cannot separate the two, because the four runs that defined the groups also provided the connectivity: the participants who moved more were also those with the noisier data, and adjusting for average framewise displacement removes what either shares with motion (@sec-motion-adjustment). We therefore varied the participants and the motion in their scans one at a time. This takes many participants with repeated runs and a wide range of motion, so we used the baseline session of the ABCD, which has thousands of children with up to four resting-state runs each, as well as task runs.
+
+We used the baseline resting-state runs that remained after the exclusions described in the Methods and that XCP-D had processed, from children with complete data on age, sex, site, family, and `r n_measures_abcd` phenotypes, all from the same session. One child was drawn at random from each family, leaving `r format(nrow(abcc_children), big.mark = ",")` children at `r dplyr::n_distinct(abcc_children$site)` sites. The phenotypes were 14 cognitive scores\ [@luciana_adolescent_2018] and 11 raw scores from the parent-reported Child Behavior Checklist\ [@achenbach2009achenbach; @barch_demographic_2018]. The cognitive scores were the seven NIH Toolbox tests and their three composites (not corrected for age), short- and long-delay recall on the Rey Auditory Verbal Learning Test, matrix reasoning from the WISC-V, and efficiency on the Little Man Task. The checklist scores were the eight syndrome scales and the internalizing, externalizing, and total scores. Connectivity was computed from the denoised time series that the ABCC provides for each run\ [XCP-D version 0.13.0, @mehta_xcpd_2024], which were band-pass filtered between \SI{0.01}{\hertz} and \SI{0.08}{\hertz} and in which volumes with a (filtered) framewise displacement above \SI{0.3}{\milli\meter} had been replaced by interpolation. Features were the correlations among the time series of `r length(abcc_design$parcels$keep)` regions: the 333 cortical regions of @gordon_generation_2016 and 19 subcortical regions, except for `r abcc_design$parcels$n_parcels - length(abcc_design$parcels$keep)` that were missing from more than \SI{1}{\percent} of runs. As in the HCPYA, average framewise displacement was computed from the raw motion parameters.
+
+We made three comparisons, each between less and more motion (@fig-abcd-motion-groups). The first repeated the HCPYA's. Within each site, it compared the third of children with the lowest and the third with the highest average framewise displacement over their first two resting-state runs, which also provided the connectivity (`r n_children_abcd("c1")` children per group; \SI{`r abcd_fd("c1", "low")`}{\milli\meter} vs. \SI{`r abcd_fd("c1", "high")`}{\milli\meter} on average). The second held the children fixed and varied the motion in their scans, similar to the approach of @kay_motion_2025, who split each participant's time series into halves with low and high motion. It compared the resting-state run with the lowest average framewise displacement (the cleanest) with the run with the highest (the noisiest) for each of `r n_children_abcd("c2")` children (\SI{`r abcd_fd("c2", "low")`}{\milli\meter} vs. \SI{`r abcd_fd("c2", "high")`}{\milli\meter}). Because motion tended to increase during a session, these children were selected so that the noisiest run came after the cleanest as often as before it, for every distance between the two. The third held the motion in the scans fixed and varied the children. It compared the thirds of children at each site with the lowest and the highest average framewise displacement over the task runs of the same session, matched one to one on a single resting-state run, with the same position in the session and an average framewise displacement within \SI{0.005}{\milli\meter}. The `r n_children_abcd("c3")` pairs thus moved equally in the matched runs (\SI{`r abcd_fd("c3", "low")`}{\milli\meter} vs. \SI{`r abcd_fd("c3", "high")`}{\milli\meter}) but not in the task runs (\SI{`r abcd_fd("c3", "low", "group_fd")`}{\milli\meter} vs. \SI{`r abcd_fd("c3", "high", "group_fd")`}{\milli\meter}).
+
+The prediction models were those of the main analysis (@sec-budget), with age and sex regressed from the phenotypes in every training set. Each group's models were trained on `r format(abcc_design$n_train, big.mark = ",")` children, who in the second and third comparisons were the same children or members of the same pairs for both groups. The five outer and five inner cross-validation folds consisted of whole sites, so models were always tested at sites on which they had not been trained. Each group's models predicted the test data of both groups, which divides the difference between the groups' accuracies into two parts that sum to it: the difference between the two groups' models on the same test data, and the difference between the two groups' test data under the same models. We repeated the first two comparisons with average framewise displacement regressed from the phenotypes or from the connectivity features, as in @sec-motion-adjustment. Differences are more minus less motion in Fisher-$z$ accuracy, averaged across phenotypes, test folds, and splits, and were tested with `r format(n_perm_abcd, big.mark = ",")` permutations that refit the models over 5 splits. In the first comparison, the permutations shuffled average framewise displacement among the children at each site and formed the thirds again. In the other two, the runs of each child, or the children of each pair, traded groups with probability 1/2. The adjusted analyses used the same permutations, which therefore also tested how much each adjustment changed the difference. Estimates are from the same 5 splits; averaged over 20 splits, the three differences were $`r sprintf("%.3f", abcd_all_splits[["c1"]])`$, $`r sprintf("%.3f", abcd_all_splits[["c2"]])`$, and $`r sprintf("%.3f", abcd_all_splits[["c3"]])`$.
+
+The children who moved most were predicted more accurately than the children who moved least, but not beyond chance (`r abcd_difference("c1")`, permutation `r abcd_p("c1")`; higher accuracy for `r abcd_test("c1")$n_above` of the `r n_measures_abcd` phenotypes). The difference was similar in size to the HCPYA's, although these groups differed more in average motion (by \SI{`r sprintf("%.2f", diff(range(abcd_groups("c1", "fd"))))`}{\milli\meter}, compared with \SI{`r sprintf("%.2f", diff(range(model_groups$fd)))`}{\milli\meter} in the HCPYA). Compared with thirds formed at random, accuracy differed by $`r sprintf("%.3f", abcd_random$low_vs_random)`$ for the children who moved least (permutation `r format_p(abcd_random$p_low)`) and by $`r sprintf("%.3f", abcd_random$high_vs_random)`$ for the children who moved most (permutation `r format_p(abcd_random$p_high)`). As in the HCPYA, adjusting for average framewise displacement reduced the difference between the groups, to `r abcd_difference("c1", "fd")` with the phenotypes adjusted (permutation `r abcd_p("c1", "fd")`) and to `r abcd_difference("c1", "fdconn")` with the connectivity features adjusted (permutation `r abcd_p("c1", "fdconn")`). These reductions, of \SI{`r percent(abcd_reduction("c1", "fd")$share)`}{\percent} and \SI{`r percent(abcd_reduction("c1", "fdconn")$share)`}{\percent}, were larger than expected by chance (permutation `r format_p(abcd_reduction("c1", "fd")$p.value)` and `r format_p(abcd_reduction("c1", "fdconn")$p.value)`), so part of the difference reflected variance shared with motion.
+
+The same children were predicted less accurately from their noisiest run than from their cleanest (`r abcd_difference("c2")`, permutation `r abcd_p("c2")`; lower accuracy for `r n_measures_abcd - abcd_test("c2")$n_above` of the `r n_measures_abcd` phenotypes), with mean Fisher-$z$ accuracies of `r sprintf("%.2f", abcd_run_accuracy("high"))` and `r sprintf("%.2f", abcd_run_accuracy("low"))`. Both parts of the difference contributed: models trained on the noisiest runs were less accurate on the same test data (`r abcd_difference("c2", statistic = "model")`, permutation `r abcd_p("c2", statistic = "model")`), and the same models were less accurate when they predicted from the noisiest runs (`r abcd_difference("c2", statistic = "test")`, permutation `r abcd_p("c2", statistic = "test")`). Adjusting for average framewise displacement changed the difference little (`r abcd_difference("c2", "fd")` with the phenotypes adjusted and `r abcd_difference("c2", "fdconn")` with the connectivity features adjusted), although average framewise displacement varied more between children in their noisiest runs (standard deviation of \SI{`r sprintf("%.2f", abcd_run_spread[["high"]])`}{\milli\meter}, compared with \SI{`r sprintf("%.2f", abcd_run_spread[["low"]])`}{\milli\meter} in their cleanest), which gave the models more motion-related variance to use. The noisiest runs also carried no more information about how much the children moved during the task runs: models predicted average framewise displacement in the task runs (log-transformed) with $r = `r sprintf("%.2f", tanh(abcd_run_accuracy("high", "control")))`$ from the noisiest runs and $r = `r sprintf("%.2f", tanh(abcd_run_accuracy("low", "control")))`$ from the cleanest. In an exploratory breakdown, the loss of accuracy was concentrated in the cognitive scores ($`r sprintf("%.3f", abcd_by_kind[["cognition"]])`$ on average) rather than the checklist scores ($`r sprintf("%.3f", abcd_by_kind[["checklist"]])`$), which the models barely predicted from either run (mean Fisher-$z$ accuracy of at most `r sprintf("%.2f", abcd_checklist_accuracy)`).
+
+In runs matched on motion, children who moved more during the task runs were predicted about as accurately as children who moved less (`r abcd_difference("c3")`, permutation `r abcd_p("c3")`), with little difference between the groups' models (`r abcd_difference("c3", statistic = "model")`, permutation `r abcd_p("c3", statistic = "model")`) or their test data (`r abcd_difference("c3", statistic = "test")`, permutation `r abcd_p("c3", statistic = "test")`).
+
+More motion in the same children's scans thus lowered accuracy, so the high-motion advantage is unlikely to come from noisier data. Whether it comes from the participants is less clear, because the two comparisons between children were imprecise. Given the spread of their permutation distributions, they had \SI{80}{\percent} power only for differences of about `r sprintf("%.2f", abcd_detectable(c("c1", "c3")))` or more, compared with `r sprintf("%.2f", abcd_detectable("c2"))` for the comparison of the same children's runs, so they could have missed an advantage of the size seen in the HCPYA. The comparisons have other limits as well. XCP-D provides no time series for runs with less than \SI{240}{\second} of low-motion data, so the noisiest runs here are the noisiest of those that it processed, and the matching tended to leave out children who moved a lot in every run. Runs with more motion also had more volumes replaced by interpolation, so the second comparison shows the net effect of motion, including the loss of data. Because it compares runs of the same children, it also cannot detect effects of motion that are present in all of a child's runs. The third comparison's groups rest on the task runs of one session, which only partly reflect how much a child usually moves: across the children scanned again, average framewise displacement over the baseline task runs had a rank correlation of $`r sprintf("%.2f", abcd_task_stability[["Year2"]])`$ with the same average in Year 2 and $`r sprintf("%.2f", abcd_task_stability[["Year6"]])`$ in Year 6. Finally, the ABCD differs from the HCPYA in its participants' age, phenotypes, scan time, and denoising, so the two datasets' estimates are not directly comparable.
+
+::: {#fig-abcd-motion-groups}
+```{r}
+#| label: abcd-motion-groups
+#| fig-height: 5.2
+#| fig-width: 6.5
+
+targets::tar_read(fig_abcc)
+```
+
+Prediction Accuracy With Less and More Motion in the ABCD's Baseline Session. Each panel shows differences in accuracy (more minus less motion, Fisher $z$) averaged across `r n_measures_abcd` phenotypes. **Top**, the children with the highest vs. the lowest average framewise displacement (FD) at their site (top and bottom thirds, `r n_children_abcd("c1")` children each). **Middle**, the noisiest vs. the cleanest resting-state run of the same `r n_children_abcd("c2")` children. **Bottom**, the children with the highest vs. the lowest average framewise displacement during tasks (top and bottom thirds of their site), in resting-state runs matched on motion (`r n_children_abcd("c3")` pairs). In each panel, the first row is the difference between the groups' accuracies when each group's models predicted its own test data. The other two rows sum to the first: the difference between the groups' models on the same test units, and the difference between the groups' test units under the same models, where a unit is a child (top and bottom) or a run (middle). Models were fit without adjusting for motion (blue circles) or, in the first two comparisons, with average framewise displacement regressed from each phenotype along with age and sex (orange triangles) or from each connectivity feature (green squares). Points average 5 splits, and bars are \SI{95}{\percent} intervals from `r format(n_perm_abcd, big.mark = ",")` permutations.
 :::
 
 \clearpage
