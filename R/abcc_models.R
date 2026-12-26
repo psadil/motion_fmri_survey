@@ -1,7 +1,8 @@
 # Motion groups in the ABCD: three contrasts of the baseline session's rest
 # runs (python/abcc_lrr.py), fit with the HCPYA models (python/lrr.py) to the
-# runs' connectivity (python/abcc_fc.py). Only runs that XCP-D processed have
-# connectivity (abcc_xcpd_rest_runs()).
+# runs' connectivity (python/abcc_fc.py), and the same contrasts in Year 2
+# (abcc_year2()). Only runs that XCP-D processed have connectivity
+# (abcc_xcpd_rest_runs()).
 #
 # - c1: children in the bottom and top thirds of mean FD over rest runs 1 and
 #   2, within each site;
@@ -120,10 +121,25 @@ ABCC_CONTRASTS <- tibble::tibble(
   adjustments = c("none+fd+fdconn", "none+fd+fdconn+control", "none")
 )
 
-# The experiment's targets are in the pipeline only with SURVEY_ABCC=on.
-abcc_enabled <- function() {
-  identical(survey_setting("SURVEY_ABCC", "off"), "on")
+# Year 2: the same functions, run with its session, its output folder and, for
+# its children, the measures given in Year 2 (choose_abcc_measures()) in place
+# of the constants above.
+ABCC_YEAR2_DIR <- "data/abcc_year2"
+
+abcc_year2 <- function(code, ...) {
+  rlang::with_bindings(
+    code,
+    ABCC_SESSION = "Year2",
+    ABCC_FC_DIR = file.path(ABCC_YEAR2_DIR, "fc"),
+    ABCC_GRAM_RUNS = file.path(ABCC_YEAR2_DIR, "gram_runs.npy"),
+    ...,
+    .env = globalenv()
+  )
 }
+
+# A measure was not given at a session if at most the first of these shares of
+# the session's children have it, and was given if at least the second do.
+ABCC_GIVEN <- c(0.05, 0.75)
 
 # Read when a target runs, so that the settings are not part of what targets
 # tracks: SURVEY_ABCC_PILOT children at random (0, all of them), and
@@ -234,6 +250,43 @@ abcc_xcpd_rest_runs <- function(by_run, manifest) {
   abcc_session_runs(by_run) |>
     dplyr::filter(task == "rest") |>
     dplyr::semi_join(processed, by = c("sub", "run"))
+}
+
+# The share of the session's children with a processed rest run who have each
+# measure.
+get_abcc_measure_shares <- function(by_run, manifest, tables) {
+  abcc_xcpd_rest_runs(by_run, manifest) |>
+    dplyr::distinct(sub) |>
+    dplyr::left_join(get_abcc_measures(tables), by = "sub") |>
+    dplyr::summarise(
+      n_children = dplyr::n(),
+      dplyr::across(dplyr::starts_with("y_"), \(x) mean(!is.na(x)))
+    ) |>
+    tidyr::pivot_longer(
+      dplyr::starts_with("y_"),
+      names_to = "measure",
+      names_prefix = "y_",
+      values_to = "share"
+    )
+}
+
+# The measures given at the session. Children need every one of them
+# (get_abcc_children()), so this stops at a measure that many children have
+# and many lack: using it costs children, and leaving it out costs a measure.
+choose_abcc_measures <- function(shares, limits = ABCC_GIVEN) {
+  unclear <- dplyr::filter(shares, share > limits[[1]], share < limits[[2]])
+  if (nrow(unclear) > 0) {
+    stop(
+      "Some measures are missing for too many children to use without a ",
+      "decision (share of children who have each): ",
+      paste0(unclear$measure, " ", round(unclear$share, 2), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  dplyr::filter(
+    ABCC_MEASURES,
+    measure %in% shares$measure[shares$share >= limits[[2]]]
+  )
 }
 
 # Children of the session with a rest run that XCP-D processed, whose rest runs
@@ -1053,6 +1106,65 @@ summarise_abcc_permutations <- function(permutations, children, alpha = 0.05) {
   )
 }
 
+# The baseline and Year 2 on equal terms: the tests of each session over the
+# measures given in Year 2 (measures), and over the cognitive and the CBCL
+# measures among them. The replication's main test is Year 2's c2 gap over the
+# cognitive measures, in which the baseline's loss was concentrated.
+#
+# For c2, also the tests of the two sessions' average. c2's permutations swap a
+# child's two runs within a session, so those of the two sessions can be
+# combined. Both sessions draw them from the same seeds, so Year 2's are shifted
+# by one to pair independent draws. c1 and c3 have no such average, because
+# their permutations regroup the children, many of whom are in both sessions.
+compare_abcc_sessions <- function(baseline, year2, measures, alpha = 0.05) {
+  by <- c("contrast", "adjustment", "domain", "statistic")
+  permutations <- dplyr::bind_rows(
+    Baseline = baseline,
+    Year2 = year2,
+    .id = "session"
+  ) |>
+    dplyr::inner_join(dplyr::select(measures, measure, domain), by = "measure")
+  permutations <- dplyr::bind_rows(
+    dplyr::mutate(permutations, domain = "all"),
+    permutations
+  )
+  null <- dplyr::bind_cols(
+    dplyr::select(permutations, session, contrast, adjustment, domain, perm),
+    abcc_cell_effects(permutations, "z_fold")
+  ) |>
+    tidyr::pivot_longer(
+      c(gap, model, test),
+      names_to = "statistic",
+      values_to = "difference"
+    ) |>
+    dplyr::summarise(
+      value = mean(difference),
+      n_above = sum(difference > 0),
+      n_measures = dplyr::n(),
+      .by = dplyr::all_of(c("session", by, "perm"))
+    )
+  average <- null |>
+    dplyr::filter(contrast == "c2") |>
+    dplyr::mutate(
+      perm = dplyr::if_else(
+        session == "Year2" & perm > 0,
+        perm %% max(perm) + 1,
+        perm
+      )
+    ) |>
+    dplyr::filter(dplyr::n() == 2L, .by = dplyr::all_of(c(by, "perm"))) |>
+    dplyr::summarise(value = mean(value), .by = dplyr::all_of(c(by, "perm"))) |>
+    dplyr::mutate(session = "Average")
+  dplyr::bind_rows(null, average) |>
+    abcc_test(c("session", by), alpha) |>
+    dplyr::left_join(
+      null |>
+        dplyr::filter(perm == 0) |>
+        dplyr::select(dplyr::all_of(c("session", by)), n_above, n_measures),
+      by = c("session", by)
+    )
+}
+
 summarise_abcc_design <- function(units, n_train, parcels) {
   grouped <- units |>
     purrr::map(\(u) {
@@ -1123,7 +1235,7 @@ make_fig_abcc <- function(abcc_tests) {
   contrasts <- c(
     c1 = "Children Low vs High in FD",
     c2 = "Cleanest vs Noisiest Run",
-    c3 = "Trait Motion, Matched Runs"
+    c3 = "Children Low vs High in Task FD, Matched Runs"
   )
   statistics <- c(
     gap = "High - Low",

@@ -77,9 +77,9 @@ SURVEY_CONTROLLER=local SURVEY_ROOT_HCPA=... SURVEY_ROOT_HCPD=... SURVEY_ROOT_HC
 
 ### Running on JHPCE
 
-One SLURM job (`run.sbatch`) runs targets' main process, which builds most targets itself. crew.cluster submits workers as further SLURM jobs (`R/cluster.R`) for four kinds of targets: the ingest's batches and the listing of ABCC; the MAC chain (`mac_prep`, `mac0`); the prediction models (`fc`, `gram`, `lrr`, `permutation_runs` and their motion-adjusted copies); and two targets too large or too slow for the main process (`abcd_spectrum`, which takes about 60 GB, with the four figures made from it, and `icc`).
+One SLURM job (`run.sbatch`) runs targets' main process, which builds most targets itself. crew.cluster submits workers as further SLURM jobs (`R/cluster.R`) for five kinds of targets: the ingest's batches and the listing of ABCC; the MAC chain (`mac_prep`, `mac0`); the prediction models (`fc`, `gram`, `lrr`, `permutation_runs` and their motion-adjusted copies); the ABCD motion-groups experiment (`R/abcc_models.R`); and targets too large or too slow for the main process (`abcd_spectrum`, which takes about 60 GB, with the four figures made from it, and `icc`).
 
-1. Clone this repository on JHPCE. The targets store takes about 100 GB. The connectivity adds about 20 GB in `data/fc`. Install the environment exactly as locked, and TinyTeX:
+1. Clone this repository on JHPCE. The targets store takes about 100 GB. The connectivity adds about 20 GB in `data/fc`, and the ABCD's about 16 GB in `data/abcc_fc`, `data/abcc` and `data/abcc_year2`. Install the environment exactly as locked, and TinyTeX:
 
    ```bash
    pixi self-update --version 0.87.0
@@ -100,7 +100,7 @@ One SLURM job (`run.sbatch`) runs targets' main process, which builds most targe
    sacct -u $USER -S <day the pilot started> --format=JobID,JobName%40,ReqMem,MaxRSS,TotalCPU,Elapsed,State
    ```
 
-   Worker jobs are named `crew-worker-ingest-…`, `crew-worker-mac-…`, `crew-worker-models-…` and `crew-worker-large-…`; the pilot runs all but the MAC workers. Judge each kind by its workers with minutes of CPU time (`TotalCPU`): a worker that gets no task stops after 5 idle minutes, having used only its baseline of about 0.4 GB. A job whose MaxRSS is far below its request asks for too much: lower the workers' requests with `SURVEY_INGEST_MEMORY`, `SURVEY_MAC_MEMORY`, `SURVEY_MODELS_MEMORY` and `SURVEY_LARGE_MEMORY` (below). Jobs named `…_backup-…` reran a task whose worker was stopped, for instance for exceeding its memory.
+   Worker jobs are named `crew-worker-ingest-…`, `crew-worker-mac-…`, `crew-worker-models-…`, `crew-worker-abcc-…` and `crew-worker-large-…`; the pilot runs all but the MAC and ABCC workers. Judge each kind by its workers with minutes of CPU time (`TotalCPU`): a worker that gets no task stops after 5 idle minutes, having used only its baseline of about 0.4 GB. A job whose MaxRSS is far below its request asks for too much: lower the workers' requests with `SURVEY_INGEST_MEMORY`, `SURVEY_MAC_MEMORY`, `SURVEY_MODELS_MEMORY` and `SURVEY_LARGE_MEMORY` (below). Jobs named `…_backup-…` reran a task whose worker was stopped, for instance for exceeding its memory.
 
    The pilot also builds `datasets`, where the main job's memory peaks. The main job asks for 194G, 1.3 times an estimated 149 GB: the first pilot (December 2026) built `datasets` within 128 GB, and the ABCD runs without XCP-D files add 16% to its rows. A MaxRSS (`survey-manuscript`) equal to the request means the job ran at its limit. If it is well below 149 GB, set `#SBATCH --mem` in `run.sbatch` to about 1.3 times it.
 
@@ -124,6 +124,15 @@ One SLURM job (`run.sbatch`) runs targets' main process, which builds most targe
    sbatch render.sbatch
    ```
 
+   To build only some results, name their targets. The Year 2 replication of the ABCD motion-groups experiment, for instance, which the manuscript does not use, runs the baseline's functions with Year 2's settings (`abcc_year2()` in `R/abcc_models.R`). Its targets end in `_Year2`, and `abcc_sessions` compares the two sessions over the measures that both have:
+
+   ```bash
+   SURVEY_TARGETS=abcc_design_Year2,abcc_fits_Year2,fig_abcc_Year2,abcc_sessions \
+     SURVEY_ABCC_MEMORY=3 SURVEY_LARGE_MEMORY=12 sbatch --mem=5G run.sbatch
+   ```
+
+   Year 2 uses the measures that at least 75% of its children have. The job stops within minutes if between 5% and 75% of them have a measure, because using it would cost children and leaving it out would cost a measure; `targets::tar_read(abcc_measure_shares_Year2)` lists the shares. If a message from a Year 2 target says to invalidate one of the experiment's targets, add `_Year2` to the name: without it, the baseline's would rerun.
+
 4. Copy `_manuscript/` back to the Mac for the rendered manuscript. To work with the results locally, copy JHPCE's, without the ingest's batch files:
 
    ```bash
@@ -145,8 +154,7 @@ Settings are environment variables, read when the pipeline starts (`R/cluster.R`
 | `SURVEY_MAC_WORKERS`, `SURVEY_MAC_MEMORY` | 25, 0.8 | MAC workers, and the memory each requests (GB) |
 | `SURVEY_MODELS_WORKERS`, `SURVEY_MODELS_MEMORY` | 50, 1.6 | model workers, and the memory each requests (GB) |
 | `SURVEY_LARGE_WORKERS`, `SURVEY_LARGE_MEMORY` | 1, 75 | the worker for ABCD's spectra and `icc`, and its memory (GB) |
-| `SURVEY_ABCC` | `off` | `on` puts the ABCD motion-groups experiment (`R/abcc_models.R`) in the pipeline |
-| `SURVEY_ABCC_PILOT`, `SURVEY_ABCC_PERMUTATIONS` | 0, 1000 | the experiment's number of children, drawn at random (0 for all of them; a pilot needs about 1,000, or too few are left to train the models on), and of permutations |
+| `SURVEY_ABCC_PILOT`, `SURVEY_ABCC_PERMUTATIONS` | 0, 1000 | the ABCD motion-groups experiment's number of children, drawn at random (0 for all of them; a pilot needs about 1,000, or too few are left to train the models on), and of permutations |
 | `SURVEY_ABCC_WORKERS`, `SURVEY_ABCC_MEMORY` | 50, 3.3 | the experiment's workers, and the memory each requests (GB) |
 | `SURVEY_WORKER_MINUTES`, `SURVEY_WORKER_WALL_MINUTES` | 240, 150 | SLURM's time limit for a worker, and the time after which it takes no new task |
 | `SURVEY_PARTITION`, `SURVEY_SLURM_CONSTRAINT` | `shared`, `intel` | SLURM partition, and the node feature workers need (`none` for any node) |
