@@ -70,6 +70,10 @@ ABCC_MEASURES <- tibble::tribble(
 # match CONTROL_MEASURES in python/abcc_lrr.py).
 ABCC_CONTROL <- "fd_task"
 
+# The phenotypes that the results average over: the CBCL scores can hardly be
+# predicted.
+ABCC_OUTCOMES <- ABCC_MEASURES$measure[ABCC_MEASURES$domain == "cognition"]
+
 # Connectivity: each run's parcel time series from XCP-D, Gordon's 333
 # cortical parcels and the HCP atlas's 19 subcortical structures side by
 # side. The series hold every volume, with XCP-D's interpolated values at the
@@ -878,6 +882,11 @@ bind_abcc <- function(fits, part) {
 }
 
 # Summaries -----------------------------------------------------------------
+
+# A table's rows for the outcomes and the control.
+abcc_outcomes <- function(d) {
+  dplyr::filter(d, measure %in% c(ABCC_OUTCOMES, ABCC_CONTROL))
+}
 
 # From each phenotype's accuracy in the four cells (training group x test
 # group, Fisher z): the gap between the groups' own accuracies, and its two

@@ -12,6 +12,7 @@ source("R/ingest_events.R")
 source("R/ingest_participants.R")
 source("R/models.R")
 source("R/abcc_models.R")
+source("R/generalization.R")
 source("R/hcp.R")
 source("R/ukb.R")
 source("R/abcd.R")
@@ -598,12 +599,15 @@ abcc_session_targets <- list(
   ),
   tar_target(
     abcc_fits,
-    summarise_abcc_fits(abcc_scores, abcc_pooled),
+    summarise_abcc_fits(abcc_outcomes(abcc_scores), abcc_outcomes(abcc_pooled)),
     format = "qs"
   ),
   tar_target(
     abcc_tests,
-    summarise_abcc_permutations(abcc_permutations, abcc_children),
+    summarise_abcc_permutations(
+      abcc_outcomes(abcc_permutations),
+      abcc_children
+    ),
     format = "qs"
   ),
   tar_target(fig_abcc, make_fig_abcc(abcc_tests), format = "qs")
@@ -1283,6 +1287,194 @@ list(
       abcc_permutations_Year2,
       abcc_measures_Year2
     )
+  ),
+  # Do models carry over between motion groups (R/generalization.R)?
+  tar_target(cross_py, "python/cross_lrr.py", format = "file"),
+  tar_target(
+    cross_check,
+    check_cross_models(
+      cross_py,
+      abcc_lrr_py,
+      permute_py,
+      lrr_py,
+      models_py_env
+    ),
+    format = "qs",
+    deployment = "worker",
+    resources = worker_resources("models")
+  ),
+  tarchetypes::tar_map(
+    values = tibble::tibble(
+      adjustment = c("none", "fd", "fdconn"),
+      covariates = c("age+sex", "age+sex+fd", "age+sex"),
+      feature_covariates = c("none", "none", "fd")
+    ),
+    names = adjustment,
+    tar_target(
+      cross_runs,
+      run_cross_permutations(
+        gram_main,
+        model_pool_table,
+        perm_tasks,
+        adjustment,
+        cross_py,
+        abcc_lrr_py,
+        permute_py,
+        lrr_py,
+        models_py_env,
+        cross_check,
+        covariates = covariates,
+        feature_covariates = feature_covariates
+      ),
+      pattern = map(perm_tasks),
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("models")
+    )
+  ),
+  tar_target(cross_half_tasks, seq_len(SPLIT_HALF$n_tasks) - 1L, format = "qs"),
+  tar_target(
+    cross_perm_chunks,
+    seq_len(CROSS_SIMULATIONS$chunks[["permutation"]]) - 1L,
+    format = "qs"
+  ),
+  tar_target(
+    cross_half_chunks,
+    seq_len(CROSS_SIMULATIONS$chunks[["split_half"]]) - 1L,
+    format = "qs"
+  ),
+  tarchetypes::tar_map(
+    values = tibble::tibble(
+      contrast = CROSS_COMPARISONS,
+      gram = rlang::syms(c("gram_main", paste0("abcc_gram_c", 1:3))),
+      units = rlang::syms(c("model_pool_table", paste0("abcc_units_c", 1:3))),
+      adjustments = c(rep("none+fd+fdconn", 3), "none")
+    ),
+    names = contrast,
+    tar_target(cross_adjust, abcc_adjustment_rows(adjustments)),
+    tar_target(
+      cross_halves,
+      run_cross_halves(
+        gram,
+        units,
+        cross_adjust,
+        cross_half_tasks,
+        cross_py,
+        abcc_lrr_py,
+        permute_py,
+        lrr_py,
+        models_py_env,
+        cross_check
+      ),
+      pattern = cross(cross_adjust, cross_half_tasks),
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("abcc")
+    ),
+    tar_target(
+      cross_sim_halves,
+      run_cross_halves(
+        gram,
+        units,
+        abcc_adjustment_rows("none"),
+        cross_half_tasks,
+        cross_py,
+        abcc_lrr_py,
+        permute_py,
+        lrr_py,
+        models_py_env,
+        cross_check,
+        chunk = cross_half_chunks
+      ),
+      pattern = cross(cross_half_chunks, cross_half_tasks),
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("abcc")
+    ),
+    tar_target(
+      cross_sim_perms,
+      simulate_cross_permutations(
+        gram,
+        units,
+        cross_perm_chunks,
+        abcc_n_train,
+        cross_py,
+        abcc_lrr_py,
+        permute_py,
+        lrr_py,
+        models_py_env,
+        cross_check
+      ),
+      pattern = map(cross_perm_chunks),
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("abcc")
+    )
+  ),
+  tar_target(
+    cross_sim_half_tests,
+    test_cross_halves(
+      dplyr::bind_rows(
+        cross_sim_halves_hcpya,
+        cross_sim_halves_c1,
+        cross_sim_halves_c2,
+        cross_sim_halves_c3
+      ),
+      cross_py,
+      abcc_lrr_py,
+      permute_py,
+      lrr_py,
+      models_py_env
+    )
+  ),
+  tar_target(
+    cross_error_rates,
+    summarise_cross_simulations(
+      dplyr::bind_rows(
+        cross_sim_perms_hcpya,
+        cross_sim_perms_c1,
+        cross_sim_perms_c2,
+        cross_sim_perms_c3
+      ),
+      cross_sim_half_tests
+    )
+  ),
+  tar_target(
+    cross_half_tests,
+    test_cross_halves(
+      dplyr::bind_rows(
+        cross_halves_hcpya,
+        cross_halves_c1,
+        cross_halves_c2,
+        cross_halves_c3
+      ),
+      cross_py,
+      abcc_lrr_py,
+      permute_py,
+      lrr_py,
+      models_py_env
+    )
+  ),
+  tar_target(
+    generalization,
+    summarise_generalization(
+      dplyr::bind_rows(
+        cross_runs_none,
+        cross_runs_fd,
+        cross_runs_fdconn,
+        abcc_outcomes(abcc_permutations)
+      ),
+      cross_half_tests,
+      cross_error_rates,
+      model_pool_table
+    ),
+    format = "qs"
+  ),
+  tar_target(
+    fig_generalization,
+    make_fig_generalization(generalization),
+    packages = "patchwork",
+    format = "qs"
   ),
   tar_target(fig_power, make_fig_power(by_run, lost), format = "qs"),
   tar_target(

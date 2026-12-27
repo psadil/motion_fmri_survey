@@ -18,8 +18,8 @@ CLUSTER <- list(
     "",
     survey_setting("SURVEY_SLURM_CONSTRAINT", "intel")
   ),
-  # A worker stops taking tasks at wall_minutes, more than twice the longest
-  # task (about 41 min) before SLURM's limit.
+  # A worker stops taking tasks at wall_minutes, twice the longest task (about
+  # 45 min) before SLURM's limit.
   minutes = as.integer(survey_setting("SURVEY_WORKER_MINUTES", "240")),
   wall_minutes = as.integer(survey_setting(
     "SURVEY_WORKER_WALL_MINUTES",
