@@ -588,23 +588,25 @@ make_fig_generalization <- function(generalization) {
   dodge <- ggplot2::position_dodge2(width = 0.6, reverse = TRUE)
   b <- ggplot2::ggplot(
     shares,
-    ggplot2::aes(x = 100 * share, y = row, shape = test, color = decides)
+    ggplot2::aes(x = 100 * share, y = row, shape = test)
   ) +
     facets +
     ggplot2::geom_vline(xintercept = 100, color = rule, linewidth = 0.4) +
     ggplot2::geom_linerange(
       ggplot2::aes(xmin = 100 * share.low, xmax = 100 * share.high),
+      color = ink,
       linewidth = 0.5,
       position = dodge
     ) +
-    ggplot2::geom_point(fill = "white", size = 1.8, position = dodge) +
+    ggplot2::geom_point(
+      color = ink,
+      fill = "white",
+      size = 1.8,
+      position = dodge
+    ) +
     ggplot2::scale_shape_manual(
       NULL,
       values = rlang::set_names(c(15, 22), unique(tests))
-    ) +
-    ggplot2::scale_color_manual(
-      values = c(`TRUE` = ink, `FALSE` = "#9a998f"),
-      guide = "none"
     ) +
     ggplot2::scale_x_continuous(
       "Accuracy of the Other Group's Models\n(% of the Own Group's)"
