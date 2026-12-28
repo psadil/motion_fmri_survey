@@ -20,9 +20,9 @@ neither test counts them as separate observations:
   does this for the HCPYA, with the shuffles of python/permute_lrr.py (scheme
   twin); abcc_lrr.run_perms() does it for the ABCD.
 - Split-half (run_halves(), test_halves()): the SHARP test of Zeng et al. (2026,
-  doi:10.64898/2026.05.17.724301). It repeatedly deals whole sites into two
-  halves, cross-validates within each, and takes the standard error from how
-  much the halves disagree. It does not assume that the groups are
+  doi:10.64898/2026.05.17.724301). It repeatedly deals the sample into two halves
+  (deal_halves()), cross-validates within each, and takes the standard error from
+  how much the halves disagree. It does not assume that the groups are
   interchangeable.
 
 Both also run on simulated phenotypes that depend on connectivity in the same way
@@ -273,13 +273,36 @@ def run_task(
 # --- split-half test ----------------------------------------------------------
 
 
+def deal_halves(design: Design, seed: int) -> np.ndarray:
+    """The half (0 or 1) of each unit.
+
+    The HCPYA's families are dealt whole. In the ABCD, the children of a site and
+    a group are divided evenly, and the units of a block (a child's runs, a pair's
+    children) stay together. Its sites are too few to be dealt whole: the test's
+    standard error would rest on how 22 values, of very different weight, divide.
+    """
+    data = design.data
+    if design.scheme == SCHEME:
+        return lrr.family_folds(data["sites"], 2, seed=seed)
+    _, first, block = np.unique(data["blocks"], return_index=True, return_inverse=True)
+    _, site = np.unique(data["sites"], return_inverse=True)
+    block, stratum = block.ravel(), 4 * site.ravel()[first]
+    for bit, member in enumerate(design.groups):
+        stratum += (np.bincount(block, weights=member) > 0) << bit
+    order = np.random.default_rng([SEED, seed]).permutation(len(first))
+    order = order[np.argsort(stratum[order], kind="stable")]
+    half = np.empty(len(first), dtype=np.int64)
+    half[order] = np.arange(len(first)) % 2
+    return half[block]
+
+
 def half_accuracy(design: Design, repeats, **settings) -> np.ndarray:
     """Accuracy within each half of the sample: repeats x halves x training group
     x test group x phenotype. The number of a repeat seeds its halves and folds."""
     in_low, in_high = design.groups
     out = []
     for j in repeats:
-        half = lrr.family_folds(design.data["sites"], 2, seed=int(j))
+        half = deal_halves(design, int(j))
         for h in (0, 1):
             rows = np.flatnonzero(half == h)
             out.append(
@@ -701,8 +724,9 @@ def check(seed: int = 0) -> None:
 
     1. Groups: the halves are of equal size, disjoint and cover everyone; so are
        shuffled ones.
-    2. Folds: no family of a test fold is in its training sets, and no site is in
-       both halves of a repeat.
+    2. Folds: no family of a test fold is in its training sets. Halves: they
+       differ between repeats, and share no family (HCPYA) or block (ABCD); in the
+       ABCD, they divide each site's groups evenly.
     3. Permutations: each gives the same result in whichever task it runs, and
        permutation 0 is the observed grouping. Repeats of the split-half test
        also give the same result in whichever task they run.
@@ -754,10 +778,29 @@ def check(seed: int = 0) -> None:
                         raise AssertionError("a test family is in a training set")
                     if not member[train[group]].all() or len(set(train[group])) != 200:
                         raise AssertionError("a training set is not 200 of its group")
-            half = lrr.family_folds(families, 2, seed=it)
-            if set(families[half == 0]) & set(families[half == 1]):
-                raise AssertionError("a family is in both halves")
-        print("folds OK")
+        sites = np.repeat(np.arange(22), 2 * np.arange(10, 32))
+        third, pair = np.arange(len(sites)) % 3, np.arange(len(sites)) // 2
+        children = {"blocks": np.arange(len(sites)), "in_low": third == 0, "in_high": third == 1}
+        pairs = {"blocks": pair, "in_low": pair * 2 == np.arange(len(sites))}
+        pairs["in_high"] = ~pairs["in_low"]
+        for units, whole in (
+            (design, families),
+            (replace(design, data=children | {"sites": sites}, scheme="site"), None),
+            (replace(design, data=pairs | {"sites": sites}, scheme="block"), pair),
+        ):
+            dealt = [deal_halves(units, j) for j in range(20)]
+            if len({tuple(half ^ half[0]) for half in dealt}) < len(dealt):
+                raise AssertionError("two repeats have the same halves")
+            for half in dealt:
+                if whole is not None and set(whole[half == 0]) & set(whole[half == 1]):
+                    raise AssertionError("a family or a block is in both halves")
+                if units is design:
+                    continue
+                for member in units.groups:
+                    sizes = [np.bincount(sites[member & (half == h)], minlength=22) for h in (0, 1)]
+                    if np.abs(sizes[0] - sizes[1]).max() > 1:
+                        raise AssertionError("the halves divide a site's group unevenly")
+        print("folds and halves OK")
 
         # 3. Permutations
         settings = {"n_train": 200, "splits": 1, "n_outer": 5, "n_inner": 5}

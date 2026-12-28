@@ -8,8 +8,16 @@
 # and the higher mean FD, over all of its phenotypes.
 
 CROSS_COMPARISONS <- c("hcpya", "c1", "c2", "c3")
-# The main tests: people who moved less vs more, in each dataset
-CROSS_MAIN <- c("hcpya", "c1")
+
+# Every comparison has a permutation test, which shuffles people between the
+# groups, and a split-half test. Where simulations show that the permutation test
+# rejects too often, it is also widened by how much more the simulated estimates
+# vary than their shuffles do. These are the tests that decide a comparison in
+# each dataset, in order of preference (summarise_cross_simulations()).
+CROSS_TESTS <- list(
+  hcpya = c("permutation", "split_half"),
+  abcd = c("permutation", "widened")
+)
 
 # The HCPYA's permutations. Every one of them leaves at least 366 participants of
 # each half to train on. The ABCD's are abcc_perm.
@@ -23,12 +31,12 @@ CROSS_PERMUTATIONS <- list(
   n_inner = 10L
 )
 
-# The split-half test. Every repeat leaves at least 141, 683, 1,541 and 594
+# The split-half test. Every repeat leaves at least 141, 688, 1,553 and 608
 # participants of each group to train on.
 SPLIT_HALF <- list(
   repeats = 240L,
   n_tasks = 20L,
-  n_train = c(hcpya = 140L, c1 = 650L, c2 = 1500L, c3 = 575L),
+  n_train = c(hcpya = 140L, c1 = 680L, c2 = 1550L, c3 = 600L),
   n_outer = 5L,
   n_inner = 5L
 )
@@ -247,19 +255,47 @@ simulate_cross_permutations <- function(
 
 # Summaries -----------------------------------------------------------------
 
+# The simulated permutation tests, widened by the variance of the estimates
+# beyond that of their shuffles. It comes from the other chunks, so that a
+# dataset does not widen its own test.
+widen_simulated <- function(permutations, alpha) {
+  extra <- \(estimate, null_sd) {
+    max(stats::var(estimate) - mean(null_sd^2), 0)
+  }
+  permutations |>
+    dplyr::mutate(chunk = dataset %/% CROSS_SIMULATIONS$n_datasets) |>
+    dplyr::mutate(
+      null_sd = sqrt(
+        null_sd^2 +
+          vapply(
+            chunk,
+            \(i) extra(estimate[chunk != i], null_sd[chunk != i]),
+            numeric(1)
+          )
+      ),
+      rejected = abs(estimate) > stats::qnorm(1 - alpha / 2) * null_sd,
+      .by = contrast
+    )
+}
+
 # Each test's false positives in the simulations (with Wilson's interval,
 # continuity-corrected), its mean estimate, and the spread of its estimates next
-# to that of their shuffles. The permutation test decides a comparison unless
-# its interval lies entirely above alpha; then the split-half test does.
+# to that of their shuffles. A test is valid unless its interval lies entirely
+# above alpha, and the first valid one of the dataset's CROSS_TESTS decides.
 summarise_cross_simulations <- function(
   permutations,
   split_halves,
   alpha = 0.05
 ) {
   wilson <- function(x, n) stats::prop.test(x, n)$conf.int
-  rates <- dplyr::bind_rows(
-    permutation = permutations,
-    split_half = split_halves,
+  first_valid <- function(contrast, test, valid) {
+    dataset <- if (contrast[[1]] == "hcpya") "hcpya" else "abcd"
+    utils::head(intersect(CROSS_TESTS[[dataset]], test[valid]), 1)
+  }
+  dplyr::bind_rows(
+    permutation = dplyr::mutate(permutations, rejected = p.value <= alpha),
+    split_half = dplyr::mutate(split_halves, rejected = p.value <= alpha),
+    widened = widen_simulated(permutations, alpha),
     .id = "test"
   ) |>
     dplyr::summarise(
@@ -269,18 +305,33 @@ summarise_cross_simulations <- function(
       null_sd = sqrt(mean(null_sd^2)),
       gap = mean(z_high_high - z_low_low),
       n_datasets = dplyr::n(),
-      n_rejected = sum(p.value <= alpha),
+      n_rejected = sum(rejected),
       rate = n_rejected / n_datasets,
       conf.low = wilson(n_rejected, n_datasets)[[1]],
       conf.high = wilson(n_rejected, n_datasets)[[2]],
+      valid = conf.low <= alpha,
       .by = c(contrast, test, n_train_requested, n_outer, n_inner)
+    ) |>
+    dplyr::mutate(
+      decides = test %in% first_valid(contrast, test, valid),
+      .by = contrast
     )
-  valid <- rates |>
-    dplyr::filter(test == "permutation") |>
-    dplyr::transmute(contrast, valid = conf.low <= alpha)
-  rates |>
-    dplyr::left_join(valid, by = "contrast") |>
-    dplyr::mutate(decides = (test == "permutation") == valid, valid = NULL)
+}
+
+# The shuffles of the comparisons whose permutation test is not valid, scaled so
+# that their variance grows by what the simulated estimates' has beyond that of
+# their shuffles.
+widen_shuffles <- function(shares, rates) {
+  extra <- rates |>
+    dplyr::filter(test == "permutation", !valid) |>
+    dplyr::transmute(contrast, extra = pmax(sd^2 - null_sd^2, 0))
+  shares |>
+    dplyr::inner_join(extra, by = "contrast", relationship = "many-to-one") |>
+    dplyr::mutate(
+      widening = sqrt(1 + extra / stats::var(log_share[perm > 0])),
+      log_share = dplyr::if_else(perm == 0, log_share, log_share * widening),
+      .by = c(contrast, adjustment)
+    )
 }
 
 # Per permutation, each cell's accuracy (training group, test group) averaged
@@ -324,46 +375,9 @@ add_shares <- function(d, alpha = 0.05, power = 0.8) {
   )
 }
 
-# Both main tests together: the mean of their logs, weighted by the inverse
-# variance of each one's shuffles. The datasets are independent, so any pairing
-# of their shuffles is a shuffle of both. They draw theirs from the same seeds,
-# so the HCPYA's are moved on by one to pair independent draws.
-combine_share_kept <- function(shares, alpha = 0.05) {
-  main <- dplyr::filter(shares, contrast %in% CROSS_MAIN)
-  weights <- main |>
-    dplyr::filter(perm > 0) |>
-    dplyr::summarise(
-      weight = 1 / stats::var(log_share),
-      .by = c(adjustment, contrast)
-    ) |>
-    dplyr::mutate(weight = weight / sum(weight), .by = adjustment)
-  tests <- main |>
-    dplyr::inner_join(weights, by = c("adjustment", "contrast")) |>
-    dplyr::mutate(
-      perm = dplyr::if_else(
-        contrast == "hcpya" & perm > 0,
-        perm %% max(perm) + 1,
-        perm
-      ),
-      .by = c(adjustment, contrast)
-    ) |>
-    dplyr::filter(
-      dplyr::n() == length(CROSS_MAIN),
-      .by = c(adjustment, perm)
-    ) |>
-    dplyr::summarise(
-      value = sum(weight * log_share),
-      .by = c(adjustment, perm)
-    ) |>
-    abcc_test("adjustment", alpha) |>
-    add_shares(alpha)
-  list(tests = tests, weights = weights)
-}
-
 # Permutations: the HCPYA's (cross_runs) and the ABCD's (abcc_permutations), over
-# the phenotypes to average. Both datasets are combined only if the permutation
-# test decides both main comparisons. A reduction is how much of the loss, on the
-# log scale, an adjustment for motion removes; the permutations are the same for
+# the phenotypes to average. A reduction is how much of the loss, on the log
+# scale, an adjustment for motion removes; the permutations are the same for
 # every adjustment, so it is paired.
 summarise_generalization <- function(
   permutations,
@@ -419,6 +433,9 @@ summarise_generalization <- function(
     permutation = shares |>
       dplyr::rename(value = log_share) |>
       abcc_test(by, alpha),
+    widened = widen_shuffles(shares, rates) |>
+      dplyr::rename(value = log_share) |>
+      abcc_test(by, alpha),
     split_half = dplyr::select(
       split_halves,
       dplyr::all_of(by),
@@ -432,7 +449,7 @@ summarise_generalization <- function(
   ) |>
     add_shares(alpha) |>
     dplyr::left_join(
-      dplyr::select(rates, contrast, test, decides),
+      dplyr::select(rates, contrast, test, valid, decides),
       by = c("contrast", "test"),
       relationship = "many-to-one"
     ) |>
@@ -441,13 +458,9 @@ summarise_generalization <- function(
       by = by,
       relationship = "many-to-one"
     )
-  permutation_decides <- all(simulated$decides[
-    simulated$contrast %in% CROSS_MAIN
-  ])
 
   list(
     tests = tests,
-    combined = if (permutation_decides) combine_share_kept(shares, alpha),
     reductions = abcc_test(reductions, by, alpha),
     simulations = rates,
     directions = observed |>
@@ -508,7 +521,11 @@ make_fig_generalization <- function(generalization) {
     fd = "FD Regressed\nFrom Phenotypes",
     fdconn = "FD Regressed\nFrom Connectivity"
   )
-  tests <- c(permutation = "Permutation Test", split_half = "Split-Half Test")
+  tests <- c(
+    permutation = "Permutation Test",
+    widened = "Permutation Test",
+    split_half = "Split-Half Test"
+  )
   label <- \(d) {
     dplyr::mutate(
       d,
@@ -561,10 +578,11 @@ make_fig_generalization <- function(generalization) {
     theme_panel
 
   shares <- generalization$tests |>
+    dplyr::filter(valid) |>
     label() |>
     dplyr::mutate(
       row = factor(adjustments[adjustment], levels = rev(adjustments)),
-      test = factor(tests[test], levels = tests)
+      test = factor(tests[test], levels = unique(tests))
     )
   # Reversed, so that the permutation test is the upper of each pair
   dodge <- ggplot2::position_dodge2(width = 0.6, reverse = TRUE)
@@ -582,7 +600,7 @@ make_fig_generalization <- function(generalization) {
     ggplot2::geom_point(fill = "white", size = 1.8, position = dodge) +
     ggplot2::scale_shape_manual(
       NULL,
-      values = rlang::set_names(c(15, 22), tests)
+      values = rlang::set_names(c(15, 22), unique(tests))
     ) +
     ggplot2::scale_color_manual(
       values = c(`TRUE` = ink, `FALSE` = "#9a998f"),
