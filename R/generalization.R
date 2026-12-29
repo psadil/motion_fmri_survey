@@ -10,14 +10,8 @@
 CROSS_COMPARISONS <- c("hcpya", "c1", "c2", "c3")
 
 # Every comparison has a permutation test, which shuffles people between the
-# groups, and a split-half test. Where simulations show that the permutation test
-# rejects too often, it is also widened by how much more the simulated estimates
-# vary than their shuffles do. These are the tests that decide a comparison in
-# each dataset, in order of preference (summarise_cross_simulations()).
-CROSS_TESTS <- list(
-  hcpya = c("permutation", "split_half"),
-  abcd = c("permutation", "widened")
-)
+# groups, and a split-half test, which does not assume that the groups are
+# interchangeable.
 
 # The HCPYA's permutations. Every one of them leaves at least 366 participants of
 # each half to train on. The ABCD's are abcc_perm.
@@ -50,6 +44,24 @@ CROSS_SIMULATIONS <- list(
   n_perm = 39L
 )
 
+# What the permutation tests are simulated for. The connectivity explains the
+# shares `low` and `high` of the phenotypes' variance in the group with less and
+# in the group with more motion. In the scenario "real", they make the models
+# about as accurate as the real ones; in "uneven", one group is predicted much
+# better than the other. The split-half tests are simulated for the unadjusted
+# models in "real".
+CROSS_SCENARIOS <- tibble::tribble(
+  ~contrast , ~adjustment , ~scenario , ~low , ~high ,
+  "hcpya"   , "none"      , "real"    , 0.18 , 0.22  ,
+  "hcpya"   , "fd"        , "real"    , 0.18 , 0.22  ,
+  "hcpya"   , "fdconn"    , "real"    , 0.18 , 0.22  ,
+  "hcpya"   , "none"      , "uneven"  , 0.15 , 0.30  ,
+  "c1"      , "none"      , "real"    , 0.21 , 0.28  ,
+  "c1"      , "none"      , "uneven"  , 0.15 , 0.30  ,
+  "c2"      , "none"      , "real"    , 0.43 , 0.43  ,
+  "c3"      , "none"      , "real"    , 0.19 , 0.20
+)
+
 # Fits ----------------------------------------------------------------------
 
 check_cross_models <- function(cross_py, abcc_py, permute_py, lrr_py, py_env) {
@@ -62,49 +74,6 @@ check_cross_models <- function(cross_py, abcc_py, permute_py, lrr_py, py_env) {
   stopifnot(identical(cross$HCPYA, CROSS_COMPARISONS[[1]]))
   cross$check()
   TRUE
-}
-
-run_cross_permutations <- function(
-  gram,
-  pool,
-  task,
-  adjustment,
-  cross_py,
-  abcc_py,
-  permute_py,
-  lrr_py,
-  py_env,
-  checked,
-  covariates = "age+sex",
-  feature_covariates = "none",
-  settings = CROSS_PERMUTATIONS
-) {
-  force(cross_py)
-  force(abcc_py)
-  force(permute_py)
-  force(lrr_py)
-  force(py_env)
-  stopifnot(isTRUE(checked))
-  with_pool_file(pool, \(pool_src, work) {
-    dst <- file.path(work, "permutations.parquet")
-    models_module("cross_lrr")$run_task(
-      task = as.integer(task),
-      n_tasks = settings$n_tasks,
-      n_perm = settings$n_perm,
-      K = gram$K,
-      subs = as.list(gram$subs),
-      pool_src = pool_src,
-      dst = dst,
-      n_train = settings$n_train,
-      seed = settings$seed,
-      splits = settings$splits,
-      n_outer = settings$n_outer,
-      n_inner = settings$n_inner,
-      covariates = as.list(covariate_names(covariates)),
-      feature_covariates = as.list(covariate_names(feature_covariates))
-    )
-    dplyr::mutate(read_output(dst), adjustment = adjustment)
-  })
 }
 
 # Either dataset's Gram matrix (gram_main or abcc_gram), as python/cross_lrr.py
@@ -126,9 +95,77 @@ cross_measures <- function(contrast) {
   if (contrast == "hcpya") NULL else as.list(ABCC_OUTCOMES)
 }
 
+# The training size and folds of a comparison's permutations.
+cross_model <- function(contrast, abcc_n_train) {
+  if (contrast == "hcpya") {
+    CROSS_PERMUTATIONS[c("n_train", "n_outer", "n_inner")]
+  } else {
+    list(
+      n_train = abcc_n_train$n_train,
+      n_outer = ABCC_N_OUTER,
+      n_inner = ABCC_N_INNER
+    )
+  }
+}
+
+# Some permutations (task, task + n_tasks, ...) of a comparison, with one
+# adjustment for motion (a row of ABCC_ADJUSTMENTS). Permutation 0 is the observed
+# grouping, and the only one with n_perm = 0.
+run_cross_permutations <- function(
+  gram,
+  units,
+  adjust,
+  task,
+  cross_py,
+  abcc_py,
+  permute_py,
+  lrr_py,
+  py_env,
+  checked,
+  n_perm = CROSS_PERMUTATIONS$n_perm,
+  n_tasks = CROSS_PERMUTATIONS$n_tasks,
+  abcc_n_train = NULL
+) {
+  force(cross_py)
+  force(abcc_py)
+  force(permute_py)
+  force(lrr_py)
+  force(py_env)
+  stopifnot(isTRUE(checked), nrow(adjust) == 1L)
+  gram <- cross_gram(gram)
+  model <- cross_model(gram$contrast, abcc_n_train)
+  with_pool_file(units, \(units_src, work) {
+    dst <- file.path(work, "permutations.parquet")
+    models_module("cross_lrr")$run_task(
+      task = as.integer(task),
+      n_tasks = as.integer(n_tasks),
+      n_perm = as.integer(n_perm),
+      K = gram$K,
+      keys = gram$keys,
+      units_src = units_src,
+      contrast = gram$contrast,
+      dst = dst,
+      n_train = model$n_train,
+      n_outer = model$n_outer,
+      n_inner = model$n_inner,
+      splits = CROSS_PERMUTATIONS$splits,
+      seed = CROSS_PERMUTATIONS$seed,
+      covariates = as.list(covariate_names(adjust$covariates)),
+      feature_covariates = as.list(covariate_names(adjust$feature_covariates)),
+      measures = cross_measures(gram$contrast)
+    )
+    dplyr::mutate(read_output(dst), adjustment = adjust$adjustment)
+  })
+}
+
+cross_scenario_rows <- function(contrast) {
+  dplyr::filter(CROSS_SCENARIOS, .data$contrast == .env$contrast)
+}
+
 # Some repeats (task, task + n_tasks, ...) of the split-half test: of the real
 # phenotypes, with one adjustment for motion (a row of ABCC_ADJUSTMENTS), or,
-# given a chunk, of simulated ones.
+# given a chunk, of simulated ones, in the scenario "real" of `scenarios`
+# (cross_scenario_rows()).
 run_cross_halves <- function(
   gram,
   units,
@@ -140,7 +177,8 @@ run_cross_halves <- function(
   lrr_py,
   py_env,
   checked,
-  chunk = NULL
+  chunk = NULL,
+  scenarios = NULL
 ) {
   force(cross_py)
   force(abcc_py)
@@ -150,9 +188,24 @@ run_cross_halves <- function(
   stopifnot(isTRUE(checked), nrow(adjust) == 1L)
   gram <- cross_gram(gram)
   repeats <- seq(task, SPLIT_HALF$repeats - 1L, by = SPLIT_HALF$n_tasks)
+  simulated <- if (!is.null(chunk)) {
+    scenario <- dplyr::filter(
+      scenarios,
+      contrast == gram$contrast,
+      adjustment == adjust$adjustment,
+      scenario == "real"
+    )
+    stopifnot(nrow(scenario) == 1L)
+    list(
+      chunk = as.integer(chunk),
+      n_datasets = CROSS_SIMULATIONS$n_datasets,
+      explained = list(scenario$low, scenario$high)
+    )
+  }
   with_pool_file(units, \(units_src, work) {
     dst <- file.path(work, "halves.parquet")
-    models_module("cross_lrr")$run_halves(
+    rlang::exec(
+      models_module("cross_lrr")$run_halves,
       repeats = as.list(as.integer(repeats)),
       K = gram$K,
       keys = gram$keys,
@@ -165,8 +218,7 @@ run_cross_halves <- function(
       covariates = as.list(covariate_names(adjust$covariates)),
       feature_covariates = as.list(covariate_names(adjust$feature_covariates)),
       measures = cross_measures(gram$contrast),
-      chunk = chunk,
-      n_datasets = CROSS_SIMULATIONS$n_datasets
+      !!!simulated
     )
     dplyr::mutate(read_output(dst), adjustment = adjust$adjustment)
   })
@@ -201,12 +253,13 @@ test_cross_halves <- function(
   )
 }
 
-# The permutation test of a chunk of simulated datasets, with the real one's
-# training size and folds, and one of the outer splits that abcc_n_train allows
-# (ABCC_SPLITS).
+# The permutation test of a chunk of simulated datasets, in one of the scenarios
+# of CROSS_SCENARIOS (a row), with the real test's training size and folds, and
+# one of the outer splits that abcc_n_train allows (ABCC_SPLITS).
 simulate_cross_permutations <- function(
   gram,
   units,
+  scenario,
   chunk,
   abcc_n_train,
   cross_py,
@@ -221,17 +274,15 @@ simulate_cross_permutations <- function(
   force(permute_py)
   force(lrr_py)
   force(py_env)
-  stopifnot(isTRUE(checked), chunk < length(ABCC_SPLITS))
   gram <- cross_gram(gram)
-  model <- if (gram$contrast == "hcpya") {
-    CROSS_PERMUTATIONS[c("n_train", "n_outer", "n_inner")]
-  } else {
-    list(
-      n_train = abcc_n_train$n_train,
-      n_outer = ABCC_N_OUTER,
-      n_inner = ABCC_N_INNER
-    )
-  }
+  stopifnot(
+    isTRUE(checked),
+    nrow(scenario) == 1L,
+    scenario$contrast == gram$contrast,
+    chunk < length(ABCC_SPLITS)
+  )
+  model <- cross_model(gram$contrast, abcc_n_train)
+  adjust <- abcc_adjustment_rows(scenario$adjustment)
   with_pool_file(units, \(units_src, work) {
     dst <- file.path(work, "simulations.parquet")
     models_module("cross_lrr")$simulate_permutations(
@@ -247,55 +298,34 @@ simulate_cross_permutations <- function(
       n_train = model$n_train,
       n_outer = model$n_outer,
       n_inner = model$n_inner,
+      explained = list(scenario$low, scenario$high),
+      covariates = as.list(covariate_names(adjust$covariates)),
+      feature_covariates = as.list(covariate_names(adjust$feature_covariates)),
       measures = cross_measures(gram$contrast)
     )
-    dplyr::rename(read_output(dst), p.value = p_value)
+    read_output(dst) |>
+      dplyr::rename(p.value = p_value) |>
+      dplyr::mutate(
+        adjustment = scenario$adjustment,
+        scenario = scenario$scenario
+      )
   })
 }
 
 # Summaries -----------------------------------------------------------------
 
-# The simulated permutation tests, widened by the variance of the estimates
-# beyond that of their shuffles. It comes from the other chunks, so that a
-# dataset does not widen its own test.
-widen_simulated <- function(permutations, alpha) {
-  extra <- \(estimate, null_sd) {
-    max(stats::var(estimate) - mean(null_sd^2), 0)
-  }
-  permutations |>
-    dplyr::mutate(chunk = dataset %/% CROSS_SIMULATIONS$n_datasets) |>
-    dplyr::mutate(
-      null_sd = sqrt(
-        null_sd^2 +
-          vapply(
-            chunk,
-            \(i) extra(estimate[chunk != i], null_sd[chunk != i]),
-            numeric(1)
-          )
-      ),
-      rejected = abs(estimate) > stats::qnorm(1 - alpha / 2) * null_sd,
-      .by = contrast
-    )
-}
-
 # Each test's false positives in the simulations (with Wilson's interval,
-# continuity-corrected), its mean estimate, and the spread of its estimates next
-# to that of their shuffles. A test is valid unless its interval lies entirely
-# above alpha, and the first valid one of the dataset's CROSS_TESTS decides.
+# continuity-corrected), its mean estimate, the mean accuracy of each group's
+# own models, and the spread of the estimates next to that of their shuffles.
 summarise_cross_simulations <- function(
   permutations,
   split_halves,
   alpha = 0.05
 ) {
   wilson <- function(x, n) stats::prop.test(x, n)$conf.int
-  first_valid <- function(contrast, test, valid) {
-    dataset <- if (contrast[[1]] == "hcpya") "hcpya" else "abcd"
-    utils::head(intersect(CROSS_TESTS[[dataset]], test[valid]), 1)
-  }
   dplyr::bind_rows(
-    permutation = dplyr::mutate(permutations, rejected = p.value <= alpha),
-    split_half = dplyr::mutate(split_halves, rejected = p.value <= alpha),
-    widened = widen_simulated(permutations, alpha),
+    permutation = permutations,
+    split_half = dplyr::mutate(split_halves, scenario = "real"),
     .id = "test"
   ) |>
     dplyr::summarise(
@@ -303,48 +333,37 @@ summarise_cross_simulations <- function(
       share_se = share * stats::sd(estimate) / sqrt(dplyr::n()),
       sd = stats::sd(estimate),
       null_sd = sqrt(mean(null_sd^2)),
-      gap = mean(z_high_high - z_low_low),
+      z_low = mean(z_low_low),
+      z_high = mean(z_high_high),
       n_datasets = dplyr::n(),
-      n_rejected = sum(rejected),
+      n_rejected = sum(p.value <= alpha),
       rate = n_rejected / n_datasets,
       conf.low = wilson(n_rejected, n_datasets)[[1]],
       conf.high = wilson(n_rejected, n_datasets)[[2]],
-      valid = conf.low <= alpha,
-      .by = c(contrast, test, n_train_requested, n_outer, n_inner)
-    ) |>
-    dplyr::mutate(
-      decides = test %in% first_valid(contrast, test, valid),
-      .by = contrast
-    )
-}
-
-# The shuffles of the comparisons whose permutation test is not valid, scaled so
-# that their variance grows by what the simulated estimates' has beyond that of
-# their shuffles.
-widen_shuffles <- function(shares, rates) {
-  extra <- rates |>
-    dplyr::filter(test == "permutation", !valid) |>
-    dplyr::transmute(contrast, extra = pmax(sd^2 - null_sd^2, 0))
-  shares |>
-    dplyr::inner_join(extra, by = "contrast", relationship = "many-to-one") |>
-    dplyr::mutate(
-      widening = sqrt(1 + extra / stats::var(log_share[perm > 0])),
-      log_share = dplyr::if_else(perm == 0, log_share, log_share * widening),
-      .by = c(contrast, adjustment)
+      .by = c(
+        contrast,
+        adjustment,
+        scenario,
+        test,
+        n_train_requested,
+        n_outer,
+        n_inner
+      )
     )
 }
 
 # Per permutation, each cell's accuracy (training group, test group) averaged
 # over phenotypes, and the logs of the share kept and of its two directions: the
-# other group's models relative to the test group's own.
-cross_shares <- function(permutations) {
+# other group's models relative to the test group's own. `scoring` is one of
+# SCORINGS in python/cross_lrr.py.
+cross_shares <- function(permutations, scoring = "z_fold") {
   shares <- permutations |>
     dplyr::summarise(
-      dplyr::across(dplyr::starts_with("z_fold_"), mean),
+      dplyr::across(dplyr::starts_with(paste0(scoring, "_")), mean),
       n_measures = dplyr::n(),
       .by = c(contrast, adjustment, perm)
     ) |>
-    dplyr::rename_with(\(x) sub("^z_fold_", "z_", x))
+    dplyr::rename_with(\(x) sub(paste0("^", scoring, "_"), "z_", x))
   lowest <- min(dplyr::select(shares, dplyr::starts_with("z_")))
   if (lowest <= 0) {
     stop(
@@ -375,17 +394,24 @@ add_shares <- function(d, alpha = 0.05, power = 0.8) {
   )
 }
 
-# Permutations: the HCPYA's (cross_runs) and the ABCD's (abcc_permutations), over
-# the phenotypes to average. A reduction is how much of the loss, on the log
-# scale, an adjustment for motion removes; the permutations are the same for
-# every adjustment, so it is paired.
+# The HCPYA's permutations (cross_runs), and the ABCD's (abcc_permutations) for
+# the phenotypes to average. Both groups' models are scored on the same values in
+# cross_runs, and each on phenotypes adjusted as in its own training set in
+# abcc_permutations. `other_scoring` has what the other scoring gives: for the
+# HCPYA, a permutation test; for the ABCD, the observed shares (cross_rescored).
+# `datasets` tests the difference between the HCPYA's log share and that of the
+# ABCD's thirds (c1). Their shuffles are independent, so pairing them gives its
+# null distribution.
 summarise_generalization <- function(
-  permutations,
+  hcpya,
+  abcd,
+  rescored,
   split_halves,
   rates,
   pool,
   alpha = 0.05
 ) {
+  permutations <- dplyr::bind_rows(hcpya, abcd)
   by <- c("contrast", "adjustment")
   settings <- c("contrast", "n_train_requested", "n_outer", "n_inner")
   simulated <- dplyr::filter(rates, test == "permutation")
@@ -402,19 +428,44 @@ summarise_generalization <- function(
 
   shares <- cross_shares(permutations)
   observed <- dplyr::filter(shares, perm == 0)
-  reductions <- shares |>
-    dplyr::filter(adjustment != "none") |>
-    dplyr::inner_join(
-      shares |>
-        dplyr::filter(adjustment == "none") |>
-        dplyr::select(contrast, perm, none = log_share),
-      by = c("contrast", "perm")
-    ) |>
-    dplyr::mutate(value = log_share - none)
-  gaps <- dplyr::filter(permutations, contrast == "hcpya")
+  other_scoring <- dplyr::bind_rows(
+    cross_shares(hcpya, "z_model") |>
+      dplyr::rename(value = log_share) |>
+      abcc_test(by, alpha),
+    dplyr::select(
+      cross_shares(rescored),
+      dplyr::all_of(by),
+      estimate = log_share
+    )
+  ) |>
+    add_shares(alpha)
+  # The ABCD's rescored models are those of its permutations
+  rescored <- dplyr::inner_join(
+    observed,
+    cross_shares(rescored, "z_model"),
+    by = c(by, "perm", "n_measures"),
+    suffix = c("", "_rescored")
+  )
+  cells <- c("z_low_low", "z_low_high", "z_high_low", "z_high_high")
+  stopifnot(
+    nrow(rescored) == sum(observed$contrast != "hcpya"),
+    all.equal(
+      unname(as.matrix(rescored[cells])),
+      unname(as.matrix(rescored[paste0(cells, "_rescored")])),
+      tolerance = 1e-6
+    )
+  )
+  datasets <- dplyr::inner_join(
+    dplyr::filter(shares, contrast == "hcpya"),
+    dplyr::filter(shares, contrast == "c1"),
+    by = c("adjustment", "perm"),
+    suffix = c("_hcpya", "_abcd")
+  ) |>
+    dplyr::mutate(value = log_share_hcpya - log_share_abcd) |>
+    abcc_test("adjustment", alpha)
   gaps <- dplyr::bind_cols(
-    dplyr::select(gaps, contrast, adjustment, perm),
-    abcc_cell_effects(gaps, "z_fold")
+    dplyr::select(hcpya, contrast, adjustment, perm),
+    abcc_cell_effects(hcpya, "z_fold")
   ) |>
     tidyr::pivot_longer(
       c(gap, model, test),
@@ -433,9 +484,6 @@ summarise_generalization <- function(
     permutation = shares |>
       dplyr::rename(value = log_share) |>
       abcc_test(by, alpha),
-    widened = widen_shuffles(shares, rates) |>
-      dplyr::rename(value = log_share) |>
-      abcc_test(by, alpha),
     split_half = dplyr::select(
       split_halves,
       dplyr::all_of(by),
@@ -449,11 +497,6 @@ summarise_generalization <- function(
   ) |>
     add_shares(alpha) |>
     dplyr::left_join(
-      dplyr::select(rates, contrast, test, valid, decides),
-      by = c("contrast", "test"),
-      relationship = "many-to-one"
-    ) |>
-    dplyr::left_join(
       dplyr::select(observed, dplyr::all_of(by), n_measures),
       by = by,
       relationship = "many-to-one"
@@ -461,8 +504,9 @@ summarise_generalization <- function(
 
   list(
     tests = tests,
-    reductions = abcc_test(reductions, by, alpha),
+    datasets = datasets,
     simulations = rates,
+    other_scoring = other_scoring,
     directions = observed |>
       dplyr::select(dplyr::all_of(by), low_to_high, high_to_low) |>
       tidyr::pivot_longer(
@@ -479,15 +523,6 @@ summarise_generalization <- function(
         names_pattern = "z_(.*)_(.*)",
         values_to = "z"
       ),
-    by_measure = permutations |>
-      dplyr::filter(perm == 0) |>
-      dplyr::transmute(
-        contrast,
-        adjustment,
-        measure,
-        own = (z_fold_low_low + z_fold_high_high) / 2,
-        other = (z_fold_low_high + z_fold_high_low) / 2
-      ),
     gaps = abcc_test(gaps, c(by, "statistic"), alpha),
     halves = halves |>
       dplyr::mutate(
@@ -500,8 +535,7 @@ summarise_generalization <- function(
         age = mean(age),
         male = mean(sex == "M"),
         .by = group
-      ),
-    shares = dplyr::select(shares, dplyr::all_of(by), perm, log_share)
+      )
   )
 }
 
@@ -521,11 +555,7 @@ make_fig_generalization <- function(generalization) {
     fd = "FD Regressed\nFrom Phenotypes",
     fdconn = "FD Regressed\nFrom Connectivity"
   )
-  tests <- c(
-    permutation = "Permutation Test",
-    widened = "Permutation Test",
-    split_half = "Split-Half Test"
-  )
+  tests <- c(permutation = "Permutation Test", split_half = "Split-Half Test")
   label <- \(d) {
     dplyr::mutate(
       d,
@@ -578,11 +608,10 @@ make_fig_generalization <- function(generalization) {
     theme_panel
 
   shares <- generalization$tests |>
-    dplyr::filter(valid) |>
     label() |>
     dplyr::mutate(
       row = factor(adjustments[adjustment], levels = rev(adjustments)),
-      test = factor(tests[test], levels = unique(tests))
+      test = factor(tests[test], levels = tests)
     )
   # Reversed, so that the permutation test is the upper of each pair
   dodge <- ggplot2::position_dodge2(width = 0.6, reverse = TRUE)
@@ -606,7 +635,7 @@ make_fig_generalization <- function(generalization) {
     ) +
     ggplot2::scale_shape_manual(
       NULL,
-      values = rlang::set_names(c(15, 22), unique(tests))
+      values = rlang::set_names(c(15, 22), tests)
     ) +
     ggplot2::scale_x_continuous(
       "Accuracy of the Other Group's Models\n(% of the Own Group's)"

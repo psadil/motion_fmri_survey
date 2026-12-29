@@ -1303,33 +1303,55 @@ list(
     deployment = "worker",
     resources = worker_resources("models")
   ),
+  tar_target(
+    cross_runs,
+    run_cross_permutations(
+      gram_main,
+      model_pool_table,
+      cross_adjust_hcpya,
+      perm_tasks,
+      cross_py,
+      abcc_lrr_py,
+      permute_py,
+      lrr_py,
+      models_py_env,
+      cross_check
+    ),
+    pattern = cross(cross_adjust_hcpya, perm_tasks),
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("models")
+  ),
+  # The ABCD's observed groups, scored as the HCPYA's
   tarchetypes::tar_map(
     values = tibble::tibble(
-      adjustment = c("none", "fd", "fdconn"),
-      covariates = c("age+sex", "age+sex+fd", "age+sex"),
-      feature_covariates = c("none", "none", "fd")
+      contrast = ABCC_CONTRASTS$contrast,
+      gram = rlang::syms(paste0("abcc_gram_", contrast)),
+      units = rlang::syms(paste0("abcc_units_", contrast)),
+      cross_adjust = rlang::syms(paste0("cross_adjust_", contrast))
     ),
-    names = adjustment,
+    names = contrast,
     tar_target(
-      cross_runs,
+      cross_rescored,
       run_cross_permutations(
-        gram_main,
-        model_pool_table,
-        perm_tasks,
-        adjustment,
+        gram,
+        units,
+        cross_adjust,
+        task = 0L,
         cross_py,
         abcc_lrr_py,
         permute_py,
         lrr_py,
         models_py_env,
         cross_check,
-        covariates = covariates,
-        feature_covariates = feature_covariates
+        n_perm = 0L,
+        n_tasks = 1L,
+        abcc_n_train = abcc_n_train
       ),
-      pattern = map(perm_tasks),
+      pattern = map(cross_adjust),
       deployment = "worker",
       retrieval = "worker",
-      resources = worker_resources("models")
+      resources = worker_resources("abcc")
     )
   ),
   tar_target(cross_half_tasks, seq_len(SPLIT_HALF$n_tasks) - 1L, format = "qs"),
@@ -1352,6 +1374,7 @@ list(
     ),
     names = contrast,
     tar_target(cross_adjust, abcc_adjustment_rows(adjustments)),
+    tar_target(cross_scenarios, cross_scenario_rows(contrast)),
     tar_target(
       cross_halves,
       run_cross_halves(
@@ -1384,7 +1407,8 @@ list(
         lrr_py,
         models_py_env,
         cross_check,
-        chunk = cross_half_chunks
+        chunk = cross_half_chunks,
+        scenarios = cross_scenarios
       ),
       pattern = cross(cross_half_chunks, cross_half_tasks),
       deployment = "worker",
@@ -1396,6 +1420,7 @@ list(
       simulate_cross_permutations(
         gram,
         units,
+        cross_scenarios,
         cross_perm_chunks,
         abcc_n_train,
         cross_py,
@@ -1405,7 +1430,7 @@ list(
         models_py_env,
         cross_check
       ),
-      pattern = map(cross_perm_chunks),
+      pattern = cross(cross_scenarios, cross_perm_chunks),
       deployment = "worker",
       retrieval = "worker",
       resources = worker_resources("abcc")
@@ -1458,12 +1483,9 @@ list(
   tar_target(
     generalization,
     summarise_generalization(
-      dplyr::bind_rows(
-        cross_runs_none,
-        cross_runs_fd,
-        cross_runs_fdconn,
-        abcc_outcomes(abcc_permutations)
-      ),
+      cross_runs,
+      abcc_outcomes(abcc_permutations),
+      dplyr::bind_rows(cross_rescored_c1, cross_rescored_c2, cross_rescored_c3),
       cross_half_tests,
       cross_error_rates,
       model_pool_table

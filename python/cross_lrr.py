@@ -9,8 +9,12 @@ harder to predict, or worse to train on, cancels out.
 
 The comparisons are the contrasts of python/abcc_lrr.py in the ABCD and, in the
 HCPYA, the halves of the pool with the lower and the higher mean FD (halves()),
-with families in place of sites. Every fit is abcc_lrr.fit_split(), which
-scores each group's models on the test units of both groups.
+with families in place of sites. Both groups' models are scored on the same
+values, the test participants' phenotypes adjusted for the covariates as in
+their own group. The share is then 1 also if age, sex or FD relate to a
+phenotype differently in the two groups. The scoring of abcc_lrr.fit_split(),
+on phenotypes adjusted as in each model's own training set, is kept for
+comparison (accuracy()).
 
 Accuracies from different folds, splits and phenotypes are correlated, so
 neither test counts them as separate observations:
@@ -18,7 +22,8 @@ neither test counts them as separate observations:
 - Permutation: people are shuffled between the groups and every model is refit,
   on the same folds and splits, which gives one value per shuffle. run_task()
   does this for the HCPYA, with the shuffles of python/permute_lrr.py (scheme
-  twin); abcc_lrr.run_perms() does it for the ABCD.
+  twin). The ABCD's permutations are those of abcc_lrr.run_perms(), which has
+  only the second scoring, so run_task() also scores the ABCD's observed groups.
 - Split-half (run_halves(), test_halves()): the SHARP test of Zeng et al. (2026,
   doi:10.64898/2026.05.17.724301). It repeatedly deals the sample into two halves
   (deal_halves()), cross-validates within each, and takes the standard error from
@@ -47,17 +52,22 @@ import permute_lrr
 
 HCPYA = "hcpya"
 SCHEME = "twin"
-# The HCPYA's halves as one more contrast of abcc_lrr.run_permutation(), so that
-# both datasets' permutations come from the same code
-abcc_lrr.CONTRASTS[HCPYA] = SCHEME
+# How each comparison's groups are shuffled
+SCHEMES = {HCPYA: SCHEME, **abcc_lrr.CONTRASTS}
 
 SEED = 2026
+# The values that models are scored on: the test participants' phenotypes, adjusted
+# for the covariates with the slopes of their own group's training set, which are
+# the same for both groups' models, or with those of each model's training set.
+# These are the prefixes of the accuracies' columns.
+SCORINGS = ("z_fold", "z_model")
 # In the split-half test and the simulations, lower accuracies count as this one,
 # so that their logarithms exist
 FLOOR = 0.01
 
 # Simulated phenotypes: the share of their variance that connectivity explains in
-# the low and the high group (the others get the mean)
+# the low and the high group (the others get the mean). By default, the low group
+# is much harder to predict.
 EXPLAINED = (0.15, 0.30)
 # Simulated runs of the same children (c2): the variance of the noise added to
 # the clean and to the noisy run, relative to that of the difference between a
@@ -155,7 +165,7 @@ def load_design(
             K, keys, units_src, contrast, covariates, measures
         )
     return Design(
-        data, X, layout, abcc_lrr.CONTRASTS[contrast], fd_features="fd" in feature_covariates
+        data, X, layout, SCHEMES[contrast], fd_features="fd" in feature_covariates
     )
 
 
@@ -165,12 +175,11 @@ def load_design(
 def accuracy(
     design: Design, in_low, in_high, *, it: int, n_train: int, n_outer: int, n_inner: int
 ) -> np.ndarray:
-    """Fisher z averaged over the test folds of one split: training group x test
-    group x phenotype.
+    """Fisher z averaged over the test folds of one split: scoring (SCORINGS) x
+    training group x test group x phenotype.
 
-    The scores are those of abcc_lrr.fit_split() (check() compares them). Its
-    tables of predictions would take most of the memory with many simulated
-    phenotypes.
+    The folds, the training sets and the models are those of
+    abcc_lrr.fit_split(), whose scores are the second ones.
     """
     it, n_train, n_outer = int(it), int(n_train), int(n_outer)
     X, data = design.X, design.data
@@ -180,7 +189,7 @@ def accuracy(
         cv=lrr.BalancedGroupKFold(int(n_inner), random_state=1),
     )
     folds = lrr.family_folds(sites, n_outer, seed=it)
-    z = np.empty((n_outer, 2, 2, y.shape[1]))
+    z = np.empty((n_outer, len(SCORINGS), 2, 2, y.shape[1]))
     for k in range(n_outer):
         train = abcc_lrr.training_units(
             folds,
@@ -193,14 +202,17 @@ def accuracy(
             np.random.default_rng([it, n_train, k]),
         )
         tests = [np.flatnonzero((folds == k) & member) for member in (in_low, in_high)]
-        for i, group in enumerate(abcc_lrr.GROUPS):
+        y_test, predictions = [], []
+        for group in abcc_lrr.GROUPS:
             rows = train[group]
             if len(np.unique(sites[rows])) < n_inner:
                 raise ValueError(f"fold {k}: too few training sites for the inner folds")
             fitted = clone(model).fit(X[rows], y[rows], groups=sites[rows])
-            for j, t in enumerate(tests):
-                y_test = fitted.transform_target(X[t], y[t])
-                z[k, i, j] = np.arctanh(lrr.colwise_corr(y_test, fitted.predict(X[t])))
+            y_test.append([fitted.transform_target(X[t], y[t]) for t in tests])
+            predictions.append([fitted.predict(X[t]) for t in tests])
+        for i, j in np.ndindex(2, 2):
+            for s, observed in enumerate((y_test[j][j], y_test[i][j])):
+                z[k, s, i, j] = np.arctanh(lrr.colwise_corr(observed, predictions[i][j]))
     return z.mean(axis=0)
 
 
@@ -221,53 +233,57 @@ def run_task(
     n_tasks: int,
     n_perm: int,
     K,
-    subs,
-    pool_src,
+    keys,
+    units_src,
+    contrast: str,
     dst,
     n_train: int,
-    seed: int = SEED,
+    n_outer: int,
+    n_inner: int,
     splits: int = 5,
-    n_outer: int = permute_lrr.N_OUTER,
-    n_inner: int = permute_lrr.N_INNER,
+    seed: int = SEED,
     covariates=lrr.DEFAULT_COVARIATES,
     feature_covariates=(),
+    measures=None,
 ) -> None:
-    """Run the HCPYA's permutations task, task + n_tasks, ... (up to n_perm) and
-    write them to `dst`, one parquet file with the columns of
-    abcc_lrr.run_perms().
+    """Run the permutations task, task + n_tasks, ... (up to n_perm) of one
+    comparison, and write each phenotype's accuracy in the four cells, with both
+    scorings, averaged over the outer splits 0 to splits - 1, to `dst`.
 
-    Permutation 0 is the observed grouping. The arguments are otherwise those
-    of permute_lrr.run_task(), whose permutations have the same seeds.
+    Permutation 0 is the observed grouping. The shuffles have the seeds of
+    permute_lrr.run_task() in the HCPYA and of abcc_lrr.run_perms() in the ABCD.
     """
     if not 0 <= task < n_tasks <= n_perm + 1:
         raise ValueError(f"task {task} of {n_tasks} for {n_perm + 1} permutations")
-    design = load_design(K, subs, pool_src, HCPYA, covariates)
+    design = load_design(
+        K, keys, units_src, contrast, covariates, feature_covariates, measures
+    )
     frames = []
     for perm in range(int(task), int(n_perm) + 1, int(n_tasks)):
         start = time.perf_counter()
-        in_low, in_high = (
+        groups = (
             design.shuffle(np.random.default_rng([int(seed), perm]))
             if perm
             else design.groups
         )
-        # Permutation 0 of abcc_lrr.run_permutation() takes the groups in `data`
-        frame = abcc_lrr.run_permutation(
-            0,
-            design.X,
-            design.layout,
-            design.data | {"in_low": in_low, "in_high": in_high},
-            contrast=HCPYA,
-            seed=int(seed),
-            splits=int(splits),
-            n_train=int(n_train),
-            n_outer=int(n_outer),
-            n_inner=int(n_inner),
-            covariates=covariates,
-            feature_covariates=feature_covariates,
+        z = np.mean(
+            [
+                accuracy(design, *groups, it=it, n_train=n_train, n_outer=n_outer, n_inner=n_inner)
+                for it in range(int(splits))
+            ],
+            axis=0,
         )
+        frame = pl.DataFrame({"measure": design.data["measures"]})
+        for prefix, scored in zip(SCORINGS, z, strict=True):
+            cells = cell_columns(np.moveaxis(scored, -1, 0), prefix)
+            frame = frame.with_columns(**{k: pl.Series(v) for k, v in cells.items()})
         frames.append(frame.with_columns(perm=pl.lit(perm, dtype=pl.Int64)))
         logging.info(f"perm {perm} ({time.perf_counter() - start:.0f} s)")
-    lrr.write_atomic(pl.concat(frames), Path(dst))
+    labels = abcc_lrr.settings_columns(
+        contrast, int(n_train), int(n_outer), int(n_inner), covariates, feature_covariates
+    )
+    labels["n_splits"] = pl.lit(int(splits), dtype=pl.Int64)
+    lrr.write_atomic(pl.concat(frames).with_columns(**labels), Path(dst))
 
 
 # --- split-half test ----------------------------------------------------------
@@ -297,8 +313,9 @@ def deal_halves(design: Design, seed: int) -> np.ndarray:
 
 
 def half_accuracy(design: Design, repeats, **settings) -> np.ndarray:
-    """Accuracy within each half of the sample: repeats x halves x training group
-    x test group x phenotype. The number of a repeat seeds its halves and folds."""
+    """Accuracy within each half of the sample, with the first scoring: repeats x
+    halves x training group x test group x phenotype. The number of a repeat seeds
+    its halves and folds."""
     in_low, in_high = design.groups
     out = []
     for j in repeats:
@@ -312,7 +329,7 @@ def half_accuracy(design: Design, repeats, **settings) -> np.ndarray:
                     in_high[rows],
                     it=2 * int(j) + h,
                     **settings,
-                )
+                )[0]
             )
     return np.array(out).reshape(len(repeats), 2, *out[0].shape)
 
@@ -408,6 +425,7 @@ def run_halves(
     measures=None,
     chunk: int | None = None,
     n_datasets: int = 1,
+    explained=EXPLAINED,
     seed: int = SEED,
 ) -> None:
     """Run some repeats of the split-half test for the observed groups, and write
@@ -415,7 +433,7 @@ def run_halves(
     log of the share kept to `dst`.
 
     With a `chunk`, the phenotypes are those of its n_datasets simulated datasets
-    (simulated_chunk()).
+    (simulated_chunk()), of which connectivity explains the shares `explained`.
     """
     repeats = [int(j) for j in repeats]
     design = load_design(
@@ -424,7 +442,7 @@ def run_halves(
     if chunk is None:
         chunk, n_datasets = 0, 1
     else:
-        design = simulated_chunk(design, contrast, chunk, n_datasets, seed)
+        design = simulated_chunk(design, contrast, chunk, n_datasets, seed, explained)
     fits = half_accuracy(design, repeats, n_train=n_train, n_outer=n_outer, n_inner=n_inner)
     z = by_dataset(fits, int(n_datasets))
     value = log_share(z)
@@ -561,22 +579,25 @@ def simulated_design(
     n_datasets: int,
     rng: np.random.Generator,
     rho: float = 1.0,
+    explained=EXPLAINED,
 ) -> Design:
     """The design with simulated phenotypes in place of the real ones.
 
-    With rho = 1, one map holds for everyone. In c2, whose groups are the same
-    children, the noisier run has more noise (add_run_noise(), which changes the
-    design's Gram matrix in place). Elsewhere the low group is harder to predict
-    (EXPLAINED).
+    With rho = 1, one map holds for everyone. `explained` sets how predictable
+    the two groups are (see EXPLAINED). In c2, whose groups are the same children,
+    it is the same for both, and the noisier run has more noise (add_run_noise(),
+    which changes the design's Gram matrix in place).
     """
     in_low, in_high = design.groups
     if contrast == "c2":
+        if explained[0] != explained[1]:
+            raise ValueError("c2's groups are the same children, equally predictable")
         low, high = abcc_lrr.block_pairs(design.data["blocks"], in_low, in_high)
         true = add_run_noise(design, rng)
         child = simulate_measures(
             gram_root(true),
             measure_root(design.data, low),
-            np.full(len(low), EXPLAINED[1]),
+            np.full(len(low), explained[0]),
             np.zeros(len(low), dtype=bool),
             n_datasets,
             rng,
@@ -587,7 +608,7 @@ def simulated_design(
         y = simulate_measures(
             gram_root(design.gram),
             measure_root(design.data, np.arange(len(in_low))),
-            np.select([in_low, in_high], EXPLAINED, default=np.mean(EXPLAINED)),
+            np.select([in_low, in_high], explained, default=np.mean(explained)),
             in_low,
             n_datasets,
             rng,
@@ -598,12 +619,12 @@ def simulated_design(
 
 
 def simulated_chunk(
-    design: Design, contrast: str, chunk: int, n_datasets: int, seed: int
+    design: Design, contrast: str, chunk: int, n_datasets: int, seed: int, explained
 ) -> Design:
     """The design with a chunk of simulated datasets, the same ones for both
     tests."""
     rng = np.random.default_rng([int(seed), int(chunk)])
-    return simulated_design(design, contrast, int(n_datasets), rng)
+    return simulated_design(design, contrast, int(n_datasets), rng, explained=explained)
 
 
 def by_dataset(z: np.ndarray, n_datasets: int) -> np.ndarray:
@@ -611,11 +632,11 @@ def by_dataset(z: np.ndarray, n_datasets: int) -> np.ndarray:
     return np.moveaxis(z.reshape(*z.shape[:-1], n_datasets, -1), -2, 0)
 
 
-def cell_columns(cells: np.ndarray) -> dict:
+def cell_columns(cells: np.ndarray, prefix: str = "z") -> dict:
     """A table's columns for accuracies whose last two axes are training group and
     test group."""
     return {
-        f"z_{g}_{h}": cells[..., i, j].ravel()
+        f"{prefix}_{g}_{h}": cells[..., i, j].ravel()
         for i, g in enumerate(abcc_lrr.GROUPS)
         for j, h in enumerate(abcc_lrr.GROUPS)
     }
@@ -634,14 +655,19 @@ def simulate_permutations(
     n_train: int,
     n_outer: int,
     n_inner: int,
+    explained,
+    covariates=lrr.DEFAULT_COVARIATES,
+    feature_covariates=(),
     measures=None,
     seed: int = SEED,
 ) -> None:
     """Run the permutation test, with one outer split, on a chunk of simulated
     datasets, and write its estimates (log scale), p-values and the shuffles' SDs
     to `dst`. The chunk's datasets share their folds and shuffles."""
-    design = load_design(K, keys, units_src, contrast, measures=measures)
-    design = simulated_chunk(design, contrast, chunk, n_datasets, seed)
+    design = load_design(
+        K, keys, units_src, contrast, covariates, feature_covariates, measures
+    )
+    design = simulated_chunk(design, contrast, chunk, n_datasets, seed, explained)
     z = []
     for perm in range(int(n_perm) + 1):
         groups = (
@@ -649,9 +675,10 @@ def simulate_permutations(
             if perm
             else design.groups
         )
-        z.append(
-            accuracy(design, *groups, it=split, n_train=n_train, n_outer=n_outer, n_inner=n_inner)
+        scored = accuracy(
+            design, *groups, it=split, n_train=n_train, n_outer=n_outer, n_inner=n_inner
         )
+        z.append(scored[0])
     z = by_dataset(np.array(z), int(n_datasets))
     value = log_share(z)
     observed, null = value[:, 0], value[:, 1:]
@@ -666,7 +693,7 @@ def simulate_permutations(
         }
     )
     labels = abcc_lrr.settings_columns(
-        contrast, int(n_train), int(n_outer), int(n_inner), lrr.DEFAULT_COVARIATES, ()
+        contrast, int(n_train), int(n_outer), int(n_inner), covariates, feature_covariates
     )
     lrr.write_atomic(frame.with_columns(**labels), Path(dst))
 
@@ -731,7 +758,9 @@ def check(seed: int = 0) -> None:
        permutation 0 is the observed grouping. Repeats of the split-half test
        also give the same result in whichever task they run.
     4. accuracy() against fit_split()'s scores, also with FD removed from the
-       connectivity.
+       connectivity. With the first scoring, no accuracy changes if the
+       covariates relate to the phenotypes differently in the two groups, and a
+       group's own models have the same accuracy with both scorings.
     5. score_z() against the statistic from the covariance matrix written out
        (Eq. S7.28), and its false positives on draws from that model.
     6. add_run_noise() against the Gram matrix of features with the same noise.
@@ -808,20 +837,18 @@ def check(seed: int = 0) -> None:
         for n_tasks in (1, 2):
             for task in range(n_tasks):
                 dst = Path(tmp) / f"{n_tasks}-{task}.parquet"
-                run_task(task, n_tasks, 2, K, subs, src, dst, **settings)
+                run_task(task, n_tasks, 2, K, subs, src, HCPYA, dst, **settings)
                 frames.append(pl.read_parquet(dst))
         together, apart = frames[0], pl.concat(frames[1:])
-        if not together.equals(apart.sort("perm", "measure")):
+        if not together.equals(apart.sort("perm", maintain_order=True)):
             raise AssertionError("a permutation depends on the task that runs it")
         observed = accuracy(
             design, *design.groups, it=0, n_train=200, n_outer=5, n_inner=5
         )
         cells = together.filter(pl.col("perm") == 0).select(
-            [f"z_fold_{g}_{h}" for g, h in abcc_lrr.CELLS]
+            [f"{prefix}_{g}_{h}" for prefix in SCORINGS for g, h in abcc_lrr.CELLS]
         )
-        order = np.argsort(design.data["measures"])
-        observed = observed.reshape(4, -1)[:, order]
-        if not np.allclose(cells.to_numpy().T, observed, atol=1e-12):
+        if not np.allclose(cells.to_numpy().T, observed.reshape(8, -1), atol=1e-12):
             raise AssertionError("permutation 0 is not the observed grouping")
         half_settings = {"n_train": 80, "n_outer": 4, "n_inner": 4}
         parts = []
@@ -839,18 +866,21 @@ def check(seed: int = 0) -> None:
         print("permutations and repeats OK")
 
         # 4. Accuracies
+        folds = {"it": 0, "n_train": 200, "n_outer": 5, "n_inner": 5}
+        y, covariates = design.data["y"], design.data["covariates"]
+        slopes = [rng.standard_normal((covariates.shape[1], y.shape[1])) for _ in range(2)]
+        other = y + np.select(
+            [member[:, None] for member in design.groups], [covariates @ b for b in slopes]
+        )
         for fd_features in (False, True):
             scores, _ = abcc_lrr.fit_split(
                 design.X,
                 design.layout,
                 design.data,
                 *design.groups,
-                it=0,
-                n_train=200,
-                n_outer=5,
-                n_inner=5,
                 paired=False,
                 fd_features=fd_features,
+                **folds,
             )
             expected = (
                 scores.group_by("train", "test", "measure", maintain_order=True)
@@ -858,16 +888,15 @@ def check(seed: int = 0) -> None:
                 .get_column("r")
                 .to_numpy()
             )
-            z = accuracy(
-                replace(design, fd_features=fd_features),
-                *design.groups,
-                it=0,
-                n_train=200,
-                n_outer=5,
-                n_inner=5,
-            )
-            if not np.allclose(z.ravel(), expected, atol=1e-12):
+            units = replace(design, fd_features=fd_features)
+            same, model = accuracy(units, *design.groups, **folds)
+            if not np.allclose(model.ravel(), expected, atol=1e-12):
                 raise AssertionError("accuracy() differs from fit_split()'s scores")
+            if not np.array_equal(same[[0, 1], [0, 1]], model[[0, 1], [0, 1]]):
+                raise AssertionError("the scoring changes the accuracy of a group's own models")
+            units = replace(units, data=design.data | {"y": other})
+            if not np.allclose(same, accuracy(units, *design.groups, **folds)[0], atol=1e-9):
+                raise AssertionError("the covariates' slopes change the accuracies")
         print("accuracies OK")
 
     # 5. The split-half test
@@ -932,7 +961,7 @@ def check(seed: int = 0) -> None:
         fits = [
             accuracy(
                 simulated, *simulated.groups, it=it, n_train=200, n_outer=5, n_inner=5
-            )
+            )[0]
             for it in range(3)
         ]
         z = np.mean(fits, axis=0)
