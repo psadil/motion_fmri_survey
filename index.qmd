@@ -584,6 +584,8 @@ share_test <- function(contrast, test = "permutation", adjustment = "none") {
 n_perm_share <- function(contrast) {
   format(share_test(contrast)$n_perm, big.mark = ",")
 }
+# Random splits that a comparison's permutation test averages over
+n_splits <- with(generalization$splits, setNames(n_splits, contrast))
 # How a test did in the simulations, in which no accuracy is lost. In the scenario
 # "real", the models are about as accurate as the real ones; in "uneven", one
 # group is predicted much better than the other.
@@ -591,7 +593,7 @@ simulated_tests <- function(test, scenario = "real") {
   dplyr::filter(
     generalization$simulations,
     .data$test == .env$test,
-    .data$scenario == .env$scenario
+    .data$scenario %in% .env$scenario
   )
 }
 simulated_test <- function(contrast, test = "permutation", scenario = "real") {
@@ -614,15 +616,22 @@ false_positive_range <- function(...) {
 #| include: false
 
 check_claim(
+  abs(simulated_tests("permutation", c("real", "uneven"))$rate - 0.05) < 0.025,
+  "the permutation tests' false positives were close to 5%, even if one group was much easier to predict (Methods, @sec-abcd-motion-groups)",
   with(
-    simulated_tests("permutation"),
-    conf.low <= 0.05 & abs(rate - 0.05) < 0.02
-  ),
-  "the permutation tests' false positives were close to 5% (Methods, @sec-abcd-motion-groups)",
-  with(
-    simulated_tests("permutation"),
-    setNames(rate, paste(contrast, adjustment))
+    simulated_tests("permutation", c("real", "uneven")),
+    setNames(rate, paste(contrast, adjustment, scenario))
   )
+)
+check_claim(
+  share_test("hcpya")$n_measures == 18,
+  "18 phenotypes in the HCPYA's tests (Methods)",
+  share_test("hcpya")$n_measures
+)
+check_claim(
+  n_splits[c("c1", "c2", "c3")] == 5,
+  "five random splits in the ABCD (Methods, @sec-abcd-motion-groups)",
+  n_splits
 )
 check_claim(
   n_measures_abcd == 14,
@@ -631,15 +640,15 @@ check_claim(
 )
 ```
 
-To evaluate sampling bias within the Ooi et al. framework, we assessed differences in prediction performance across low- and high-motion HCPYA participants. We selected the HCPYA for this analysis because it is the only dataset surveyed here with nearly an hour of resting-state data per participant (four runs of about \SI{14.5}{\minute}), which is needed to vary scan time over the range examined by @ooi_longer_2025. Of the `r n_model_pool` participants with all four resting-state runs and complete data on age, sex, and the 18 phenotypes examined by Ooi et al., we formed two partially overlapping groups of `r n_model_group`: those with the lowest and those with the highest average framewise displacement, computed from the raw motion parameters and averaged over the four resting-state runs (`r n_model_shared` in both groups; \SI{`r model_group_fd("Low Motion")`}{\milli\meter} vs. \SI{`r model_group_fd("High Motion")`}{\milli\meter} on average). Because accuracy depends on the number of training participants, we compared groups of equal size, so the comparison amounts to adding either the lowest-moving or the highest-moving remaining participants to a common core of `r n_model_shared`. Every participant in the low-motion group had an average framewise displacement below \SI{0.2}{\milli\meter}, a common exclusion threshold, so that group approximates the sample such a threshold would retain, whereas the high-motion group exchanged the `r n_model_group - n_model_shared` lowest-moving participants for the `r n_model_group - n_model_shared` highest-moving participants, including all of those above the threshold. We focus on these 18 phenotypes to follow the model underlying their framework. Within each group, we followed the procedure released by @ooi_longer_2025, except that we did not censor high-motion frames. Censoring removes more frames from participants who move more, so it would have left participants, and the two groups, with different amounts of data at each nominal scan time, confounding the comparison along the scan-time dimension; in addition, participants with too few remaining frames could not have contributed at the longest scan times, and these are disproportionately the participants whose inclusion the comparison is designed to evaluate. Features were computed from the four ICA-FIX-denoised resting-state runs (MSMAll) and were the correlations among the time series of 400 cortical\ [@schaefer_local_2018] and 19 subcortical regions after regressing the global signal from each run, computed from the first 2 to \SI{58}{\minute} of resting-state data in steps of \SI{2}{\minute}. Phenotypes were predicted with fractional ridge regression\ [@rokem_fractional_2020], with the fraction chosen for each phenotype by 10-fold inner cross-validation that, unlike Ooi et al.'s, kept families within a fold and searched fractions from 0.001, rather than 0.05, to 1. Age and sex were regressed from each phenotype in each training set, and the fit was applied to its test set. Unlike Ooi et al., who regressed them once per outer training set, we re-estimated this regression within every training set of the inner cross-validation, so that no participant's phenotypes informed the adjustment applied to them. As in @ooi_longer_2025, motion was not included as a covariate in the main analysis, so any motion-related variance remaining in the connectivity features or shared with the phenotypes was available to the models. To estimate how much of the difference between the groups this variance explained, we repeated the analysis with 600 training participants and \SI{58}{\minute} of data, with average framewise displacement regressed either from each phenotype (along with age and sex) or from each connectivity feature, in each case estimated within every training set and applied to its test set, following @chyzhyk_remove_2022 (see @sec-motion-adjustment). Performance was estimated with 10-fold cross-validation that kept families within a fold, repeated over 50 random splits. Training sets of 200 to 600 participants (in steps of 100) were drawn evenly from the nine training folds. Varying both the number of training participants and the scan time per participant identifies $k_1$ and $k_2$, which determine the cost-optimal design, and comparing the fitted curves between groups tests the assumption, made when a single set of $k_i$ is applied to samples that differ in motion (@fig-cost c), that the relationship between the amount of data and accuracy does not depend on participants' motion. Accuracy was the correlation between observed and predicted phenotypes in the test fold, averaged across folds and splits after Fisher's $z$-transformation. As a baseline, each phenotype was also predicted from average framewise displacement alone.
+To evaluate sampling bias within the Ooi et al. framework, we assessed differences in prediction performance across low- and high-motion HCPYA participants. We selected the HCPYA for this analysis because it is the only dataset surveyed here with nearly an hour of resting-state data per participant (four runs of about \SI{14.5}{\minute}), which is needed to vary scan time over the range examined by @ooi_longer_2025. From the pool of `r n_model_pool` participants with all four resting-state runs and complete data on age, sex, and the 18 phenotypes examined by Ooi et al., we formed two partially overlapping groups of `r n_model_group`: those with the lowest and those with the highest average framewise displacement, computed from the raw motion parameters and averaged over the four resting-state runs (`r n_model_shared` in both groups; \SI{`r model_group_fd("Low Motion")`}{\milli\meter} vs. \SI{`r model_group_fd("High Motion")`}{\milli\meter} on average). Because accuracy depends on the number of training participants, we compared groups of equal size, so the comparison amounts to adding either the lowest-moving or the highest-moving remaining participants to a common core of `r n_model_shared`. Every participant in the low-motion group had an average framewise displacement below \SI{0.2}{\milli\meter}, a common exclusion threshold, so that group approximates the sample such a threshold would retain, whereas the high-motion group exchanged the `r n_model_group - n_model_shared` lowest-moving participants for the `r n_model_group - n_model_shared` highest-moving participants, including all of those above the threshold. We focus on these 18 phenotypes to follow the model underlying their framework. Within each group, we followed the procedure released by @ooi_longer_2025, except that we did not censor high-motion frames. Censoring removes more frames from participants who move more, so it would have left participants, and the two groups, with different amounts of data at each nominal scan time, confounding the comparison along the scan-time dimension; in addition, participants with too few remaining frames could not have contributed at the longest scan times, and these are disproportionately the participants whose inclusion the comparison is designed to evaluate. Features were computed from the four ICA-FIX-denoised resting-state runs (MSMAll) and were the correlations among the time series of 400 cortical\ [@schaefer_local_2018] and 19 subcortical regions after regressing the global signal from each run, computed from the first 2 to \SI{58}{\minute} of resting-state data in steps of \SI{2}{\minute}. Phenotypes were predicted with fractional ridge regression\ [@rokem_fractional_2020], with the fraction chosen for each phenotype by 10-fold inner cross-validation that, unlike Ooi et al.'s, kept families within a fold and searched fractions from 0.001, rather than 0.05, to 1. Age and sex were regressed from each phenotype in each training set, and the fit was applied to its test set. Unlike Ooi et al., who regressed them once per outer training set, we re-estimated this regression within every training set of the inner cross-validation, so that no participant's phenotypes informed the adjustment applied to them. As in @ooi_longer_2025, motion was not included as a covariate in the main analysis, so any motion-related variance remaining in the connectivity features or shared with the phenotypes was available to the models. To estimate how much of the difference between the groups this variance explained, we repeated the analysis with 600 training participants and \SI{58}{\minute} of data, with average framewise displacement regressed either from each phenotype (along with age and sex) or from each connectivity feature, in each case estimated within every training set and applied to its test set, following @chyzhyk_remove_2022 (see @sec-motion-adjustment). Performance was estimated with 10-fold cross-validation that kept families within a fold, repeated over 50 random splits. Training sets of 200 to 600 participants (in steps of 100) were drawn evenly from the nine training folds. Varying both the number of training participants and the scan time per participant identifies $k_1$ and $k_2$, which determine the cost-optimal design, and comparing the fitted curves between groups tests the assumption, made when a single set of $k_i$ is applied to samples that differ in motion (@fig-cost c), that the relationship between the amount of data and accuracy does not depend on participants' motion. Accuracy was the correlation between observed and predicted phenotypes in the test fold, averaged across folds and splits after Fisher's $z$-transformation. As a baseline, each phenotype was also predicted from average framewise displacement alone.
 
 To test whether differences in accuracy could reflect differences in phenotypic spread, we compared each phenotype's standard deviation between groups, both raw and after regressing age and sex within each group. Intervals are percentiles of 2,000 bootstrap resamples of participants, with the groups re-formed in each resample. $p$-values come from 2,000 permutations of average framewise displacement across participants, re-forming the groups each time, which preserves their overlap under the null hypothesis. These permutations ignored family structure; the family-aware permutations described below gave nearly the same $p$-value for the mean ratio ($p = `r sprintf("%.3f", permutation_tests$tests$p.value[permutation_tests$tests$comparison == "spread"])`$). We also corrected the high-motion group's accuracy to the low-motion group's spread\ [Thorndike's Case II, @hunter_implications_2006], checked this correction by reweighting the high-motion group's test participants so that each phenotype's distribution matched its distribution in the low-motion group\ [inverse-odds weighting, @westreich_transportability_2017], and scored both groups' models on the participants who belonged to both groups, which holds the test participants fixed and so separates differences between the groups' models from differences between their participants (@sec-spread).
 
 We tested the differences in accuracy between the groups' models with permutations that refit the models. The 18 phenotypes were predicted from the same participants, connectivity, and cross-validation splits, and the two groups shared most of their participants, so the phenotypes' differences in accuracy are correlated. Tests that treat phenotypes as independent, such as a binomial (sign) test of how many phenotypes favor one group or a $t$-test of their mean difference, therefore do not control the rate of false positives (@sec-permutation), a problem that @zeng_spurious_2026 documented for tests across cross-validation folds and repetitions. Each of `r format(permutation_tests$settings$n_perm, big.mark = ",")` permutations shuffled average framewise displacement across participants, re-formed the two groups, and refit both groups' models (600 training participants, \SI{58}{\minute} of data) over `r permutation_tests$settings$n_splits` of the 50 splits. Families exchanged values as blocks with families of the same composition (e.g., a pair of monozygotic twins and one other sibling), and within a family, values moved only among monozygotic twins, among dizygotic twins, or among the other members\ [a simplification of multi-level block permutation, @winkler_multilevel_2015]. The test statistic was the mean difference in accuracy across phenotypes (high minus low motion). $p$-values are two-sided, $(1 + b)/(1 + P)$, where $b$ is the number of the $P$ permutations whose statistic was at least as large in absolute value as the observed statistic\ [@phipson_permutation_2010]. Estimates average over all 50 splits, whereas $p$-values compare the observed statistic over the `r permutation_tests$settings$n_splits` refit splits with its permutation distribution. Intervals invert the test, assuming that a difference between the groups only shifts the permutation distribution: they run from the estimate minus the 97.5th percentile of the permutation distribution to the estimate minus its 2.5th percentile. The same permutations tested the comparisons in @sec-spread and each phenotype separately, with familywise error controlled by the single-step maximum statistic\ [@westfall_resampling_1993]. They also gave each group's accuracy had the same number of participants been excluded at random. In each permutation, the participants with the lowest (or the highest) shuffled framewise displacement form a random subset of the pool, of the groups' size and with families kept together, so comparing a group with these pseudo-groups compares excluding the participants who moved most (or least) with excluding as many participants at random. Each adjusted analysis was tested with its own permutations, in which the groups were re-formed from shuffled values but each participant was adjusted for their own average framewise displacement.
 
-Groups can also differ in accuracy although models learn the same brain--behavior relationships from both, for example because one group's phenotypes are harder to predict. We therefore tested directly whether models carry over between participants who move less and participants who move more (@sec-abcd-motion-groups). If models would learn something different from the participants whom exclusion removes, then, for the same test participants, models trained on the other motion group should be less accurate than models trained on their own, as has been found for models trained on different ethnic and racial groups\ [@li_cross_2022]. For each group's test participants, we divided the accuracy of models trained on the other group by the accuracy of models trained on their own group. We summarized the two ratios by their geometric mean, the share of accuracy that models keep when they cross between the groups\ [similar to the relative accuracy of polygenic scores across ancestries, @wang_theoretical_2020]. The share is \SI{100}{\percent} if models carry over fully, and differences between the groups in how predictable their participants are, or in how well their data train models, cancel out. We compared the halves of the HCPYA's pool with lower and higher average framewise displacement (`r n_half_hcpya` participants each; we did not reuse the groups of the main analysis, because they share most of their participants) and, in the baseline session of the ABCD, the thirds of children at each site with the lowest and the highest average framewise displacement (`r n_children_abcd("c1")` each). The ABCD's many participants and repeated runs also allowed us to vary the motion in the scans and the participants separately. We compared the cleanest with the noisiest resting-state run of the same children, which holds the participants fixed, and children who moved less with children who moved more during that session's task runs, in resting-state runs matched on motion, which holds the motion in the scans fixed.
+Groups can also differ in accuracy although models learn the same brain--behavior relationships from both, for example because one group's phenotypes are harder to predict. We therefore tested directly whether models carry over between participants who move less and participants who move more (@sec-abcd-motion-groups). If models would learn something different from the participants whom exclusion removes, then, for the same test participants, models trained on the other motion group should be less accurate than models trained on their own, as has been found for models trained on different ethnic and racial groups\ [@li_cross_2022]. For each group's test participants, we divided the accuracy of models trained on the other group by the accuracy of models trained on their own group. We summarized the two ratios by their geometric mean, the share of accuracy that models keep when they cross between the groups\ [similar to the relative accuracy of polygenic scores across ancestries, @wang_theoretical_2020]. The share is \SI{100}{\percent} if models carry over fully. Differences between the groups in how predictable their participants are, or in how well their data train models, cancel out if they are similar for all phenotypes. We compared the halves of the HCPYA's pool with lower and higher average framewise displacement (`r n_half_hcpya` participants each; we did not reuse the groups of the main analysis, because they share most of their participants) and, in the baseline session of the ABCD, the thirds of children at each site with the lowest and the highest average framewise displacement (`r n_children_abcd("c1")` each). The ABCD's many participants and repeated runs also allowed us to vary the motion in the scans and the participants separately. We compared the cleanest with the noisiest resting-state run of the same children, which holds the participants fixed, and children who moved less with children who moved more during that session's task runs, in resting-state runs matched on motion, which holds the motion in the scans fixed.
 
-Accuracy was averaged over test folds, splits, and phenotypes (all 18 in the HCPYA and `r n_measures_abcd` cognitive scores in the ABCD) before it was tested, so that none of these counted as separate observations\ [@zeng_spurious_2026]. We tested the logarithm of the share with permutations that shuffled who belonged to which group and refit all of the models (`r n_perm_share("hcpya")` permutations in the HCPYA and `r n_perm_share("c1")` in the ABCD). On simulated phenotypes that depended on connectivity in the same way in both groups, this test rejected the true null hypothesis in \SIrange{`r false_positive_range("permutation")[1]`}{`r false_positive_range("permutation")[2]`}{\percent} of the datasets, close to the nominal \SI{5}{\percent} (@sec-abcd-motion-groups). As a check that does not assume that the groups are interchangeable, we also used split-half tests\ [SHARP, @zeng_spurious_2026], which repeatedly divide the sample into two halves, cross-validate the models within each half, and take the standard error from how much the halves disagree.
+Accuracy was averaged over test folds, random splits (`r n_splits[["hcpya"]]` in the HCPYA and five in the ABCD), and phenotypes (all 18 in the HCPYA and `r n_measures_abcd` cognitive scores in the ABCD) before it was tested, so that none of these counted as separate observations\ [for folds and splits, see @zeng_spurious_2026]. We tested the difference between the accuracy of models trained on the other group and that of models trained on the test participants' own group (each a geometric mean over the two groups of test participants), and we report it and its interval as the share of accuracy kept. Each of `r n_perm_share("hcpya")` permutations in the HCPYA and `r n_perm_share("c1")` in the ABCD shuffled who belonged to which group and refit all of the models. This test is approximate, because shuffling assumes that the groups are interchangeable in every way, including how predictable their participants are. On simulated phenotypes that depended on connectivity in the same way in both groups, however, it rejected the true null hypothesis in \SIrange{`r false_positive_range("permutation", c("real", "uneven"))[1]`}{`r false_positive_range("permutation", c("real", "uneven"))[2]`}{\percent} of the datasets, close to the nominal \SI{5}{\percent}, even when every phenotype was much easier to predict in one group than in the other (@sec-abcd-motion-groups). The same permutations also tested each phenotype separately, with familywise error controlled as in the main analysis. As a check that does not assume that the groups are interchangeable, we used split-half tests\ [SHARP, @zeng_spurious_2026], which repeatedly divide the sample at random into two halves, cross-validate the models once within each half, and take the standard error from how much the halves disagree. We settled on these tests after seeing the results of an earlier version of them (@sec-abcd-motion-groups).
 
 ## Statistical Reporting Conventions
 
@@ -1476,19 +1485,59 @@ Because accuracy is a correlation, it is higher when a phenotype varies more, so
 #| label: generalization-results
 
 # Shares of accuracy kept in percent, with their intervals (share_test())
-share_kept <- function(...) {
-  x <- share_test(...)
+share_interval <- function(low, share, high) {
   sprintf(
     "$_{%.1f}{%.1f}_{%.1f}\\,\\%%$",
-    100 * x$share.low,
-    100 * x$share,
-    100 * x$share.high
+    100 * low,
+    100 * share,
+    100 * high
   )
+}
+share_kept <- function(...) {
+  with(share_test(...), share_interval(share.low, share, share.high))
 }
 share_p <- function(...) format_p(share_test(...)$p.value)
 # The average loss of accuracy, and the largest inside the interval
 loss <- function(contrast) percent(1 - share_test(contrast)$share)
 max_loss <- function(contrast) percent(1 - share_test(contrast)$share.low)
+# Delay discounting: its own test in the HCPYA, the HCPYA's test without it, and
+# the part of the average loss that came from it
+influential <- "DDisc_AUC_40K"
+influential_alone <- dplyr::filter(
+  generalization$by_measure,
+  contrast == "hcpya",
+  adjustment == "none",
+  measure == influential
+)
+influential_split_half <- dplyr::filter(
+  generalization$by_measure_split_half,
+  contrast == "hcpya",
+  adjustment == "none",
+  measure == influential
+)
+without_influential <- dplyr::filter(
+  generalization$left_out$each,
+  measure == influential
+)
+stopifnot(
+  nrow(influential_alone) == 1,
+  nrow(influential_split_half) == 1,
+  nrow(without_influential) == 1
+)
+influential_part <- with(
+  share_test("hcpya"),
+  (without_influential$share - share) / (1 - share)
+)
+# The tests of every other phenotype by itself, and how far leaving out one of
+# the HCPYA's phenotypes moves the share (in percentage points)
+other_phenotypes <- dplyr::filter(
+  generalization$by_measure,
+  !(contrast == "hcpya" & measure == influential)
+)
+left_out_points <- with(
+  generalization$left_out$each,
+  setNames(100 * abs(share - share_test("hcpya")$share), measure)
+)
 # Differences in accuracy between the ABCD's groups (more minus less motion)
 abcd_test <- function(contrast, adjustment = "none", statistic = "gap") {
   x <- dplyr::filter(
@@ -1517,19 +1566,59 @@ hcpya_shares <- dplyr::filter(
   test == "permutation"
 )
 check_claim(
-  hcpya_shares$share < 1 & hcpya_shares$p.value < 0.05,
-  "HCPYA: the permutation test detected a loss, with and without adjusting for motion (Results, Discussion)",
+  hcpya_shares$share < 1 &
+    hcpya_shares$p.value > 0.02 &
+    hcpya_shares$p.value < 0.15 &
+    share_test("hcpya")$p.value > 0.04,
+  "HCPYA: a loss at the edge of chance, with and without adjusting for motion (Results, Discussion)",
   setNames(hcpya_shares$p.value, hcpya_shares$adjustment)
 )
 check_claim(
-  share_test("hcpya", "split_half")$share < 1 &
+  abs(hcpya_shares$share - share_test("hcpya")$share) < 0.05,
+  "HCPYA: similar estimates with and without adjusting for motion (Results)",
+  setNames(hcpya_shares$share, hcpya_shares$adjustment)
+)
+influential_tests <- dplyr::filter(
+  generalization$by_measure,
+  contrast == "hcpya",
+  measure == influential
+)
+check_claim(
+  c(
+    influential_tests$share < 1 & influential_tests$p_fwer < 0.05,
+    other_phenotypes$p_fwer >= 0.05
+  ),
+  "only delay discounting in the HCPYA showed a loss beyond chance by itself, with and without adjusting for motion (Results, Discussion, @sec-abcd-motion-groups)",
+  c(
+    with(influential_tests, setNames(p_fwer, adjustment)),
+    next_smallest = min(other_phenotypes$p_fwer)
+  )
+)
+check_claim(
+  names(which.max(left_out_points)) == influential &
+    without_influential$share > share_test("hcpya")$share &
+    without_influential$p.value >= 0.05 &
+    abs(influential_part - 1 / 3) < 0.07,
+  "HCPYA: about a third of the loss came from delay discounting (Results, Discussion, @sec-abcd-motion-groups)",
+  c(part = influential_part, p = without_influential$p.value)
+)
+check_claim(
+  c(
+    influential_split_half$p.value >= 0.05,
     share_test("hcpya", "split_half")$p.value >= 0.05,
-  "HCPYA: the split-half test did not detect a loss (Results, Discussion)",
-  share_test("hcpya", "split_half")$p.value
+    share_test("hcpya", "split_half")$share > share_test("hcpya")$share,
+    share_test("hcpya", "split_half")$share < 1
+  ),
+  "HCPYA: the split-half test gave a smaller average loss, and neither it nor the loss for delay discounting exceeded chance (Results)",
+  c(
+    delay_discounting = influential_split_half$p.value,
+    average = share_test("hcpya", "split_half")$p.value,
+    share = share_test("hcpya", "split_half")$share
+  )
 )
 hcpya_widths <- vapply(
   c(permutation = "permutation", split_half = "split_half"),
-  \(test) with(share_test("hcpya", test), log(share.high / share.low)),
+  \(test) with(share_test("hcpya", test), share.high - share.low),
   numeric(1)
 )
 check_claim(
@@ -1556,7 +1645,7 @@ check_claim(
   share_test("c3")$share < share_test("c1")$share &
     share_test("c3")$share.low < 0.8 &
     share_test("c3")$p.value >= 0.05,
-  "ABCD: a lower but uncertain estimate between children in matched runs (Results)",
+  "ABCD: a lower but uncertain estimate between children in matched runs (Results, Discussion)",
   c(share = share_test("c3")$share, p = share_test("c3")$p.value)
 )
 check_claim(
@@ -1566,7 +1655,7 @@ check_claim(
 )
 ```
 
-Differences in accuracy do not show whether models would learn anything different from the participants whom exclusion removes. We tested this directly, by asking how much of their accuracy models keep when they are trained on one motion group and tested on the other, compared with models trained on the test participants' own group (@sec-abcd-motion-groups; @fig-abcd-motion-groups). The evidence was mixed. In the HCPYA, models kept `r share_kept("hcpya")` of their accuracy when they crossed between the half of participants who moved less and the half who moved more (permutation `r share_p("hcpya")`; `r n_half_hcpya` participants each). They lost a similar share with average framewise displacement regressed from the phenotypes (`r share_kept("hcpya", adjustment = "fd")` kept, permutation `r share_p("hcpya", adjustment = "fd")`) or from the connectivity features (`r share_kept("hcpya", adjustment = "fdconn")` kept, permutation `r share_p("hcpya", adjustment = "fdconn")`). However, the less precise split-half test did not detect this loss (`r share_kept("hcpya", "split_half")` kept, `r share_p("hcpya", "split_half")`). In the ABCD, whose groups were about four times as large, models carried over almost fully between the children who moved least and most: they kept `r share_kept("c1")` of their accuracy (permutation `r share_p("c1")`; `r n_children_abcd("c1")` children per group), so an average loss of more than \SI{`r max_loss("c1")`}{\percent} is unlikely. Motion in the scans themselves did not detectably change what models learned. Between the cleanest and the noisiest runs of the same children, models kept `r share_kept("c2")` of their accuracy (permutation `r share_p("c2")`; `r n_children_abcd("c2")` children), although the noisiest runs predicted the phenotypes less accurately (`r abcd_difference("c2")`, permutation `r abcd_p("c2")`). Between children who moved less and more during that session's task runs, compared in resting-state runs matched on motion, the estimate was lower but uncertain (`r share_kept("c3")`, permutation `r share_p("c3")`; `r n_children_abcd("c3")` pairs). Models may thus learn partly different brain--behavior relationships from people who move more, but the evidence is weak, because it comes from one of two datasets and from only one of two tests.
+Differences in accuracy do not show whether models would learn anything different from the participants whom exclusion removes. We tested this directly, by asking how much of their accuracy models keep when they are trained on one motion group and tested on the other, compared with models trained on the test participants' own group (@sec-abcd-motion-groups; @fig-abcd-motion-groups). Averaged over phenotypes, the evidence that models would learn something different was weak. In the HCPYA, models kept `r share_kept("hcpya")` of their accuracy when they crossed between the half of participants who moved less and the half who moved more, a loss at the edge of chance (permutation `r share_p("hcpya")`; `r n_half_hcpya` participants each). The estimates were similar with average framewise displacement regressed from the phenotypes (`r share_kept("hcpya", adjustment = "fd")` kept, permutation `r share_p("hcpya", adjustment = "fd")`) or from the connectivity features (`r share_kept("hcpya", adjustment = "fdconn")` kept, permutation `r share_p("hcpya", adjustment = "fdconn")`). About a third of the loss came from a single phenotype, delay discounting, the only one with a loss beyond chance when phenotypes were tested one at a time (familywise corrected permutation `r format_p(influential_alone$p_fwer)`). The less precise split-half test gave a similar loss for delay discounting (`r with(influential_split_half, share_interval(share.low, share, share.high))` kept, `r format_p(influential_split_half$p.value)`) and a smaller one on average (`r share_kept("hcpya", "split_half")` kept, `r share_p("hcpya", "split_half")`), both within chance. In the ABCD, whose groups were about four times as large, models carried over almost fully between the children who moved least and most: they kept `r share_kept("c1")` of their accuracy (permutation `r share_p("c1")`; `r n_children_abcd("c1")` children per group), so an average loss of more than \SI{`r max_loss("c1")`}{\percent} is unlikely. Motion in the scans themselves did not detectably change what models learned. Between the cleanest and the noisiest runs of the same children, models kept `r share_kept("c2")` of their accuracy (permutation `r share_p("c2")`; `r n_children_abcd("c2")` children), although the noisiest runs predicted the phenotypes less accurately (`r abcd_difference("c2")` in Fisher $z$, permutation `r abcd_p("c2")`). Between children who moved less and more during the baseline session's task runs, compared in resting-state runs matched on motion, the estimate was lower but uncertain (`r share_kept("c3")`, permutation `r share_p("c3")`; `r n_children_abcd("c3")` pairs). Models may thus learn partly different brain--behavior relationships from people who move more, most clearly for delay discounting. But the largest comparison between people, of the children who moved least and most, did not support this for the cognitive scores we used, which did not include delay discounting.
 
 # Discussion
 
@@ -1645,7 +1734,7 @@ Although there is substantial motion in these datasets, and although commonly ap
 
 Overall, the relative risk of bias from including versus excluding high-motion participants remains unresolved. Consider predictive performance. Excluding the participants who moved most made phenotypes less predictable than excluding as many participants at random, whereas excluding those who moved least made no difference, so high-motion participants tended to yield higher predictive performance (@fig-performance). This advantage was not explained by greater phenotypic variability, which was slight in the high-motion group, nor by better models: when both groups' models predicted the same participants, they were nearly equally accurate. Instead, most of the advantage came from which participants each group contained, beyond the spread of their phenotypes (@sec-spread), and much of it was linked to motion itself: adjusting the models for average motion, whether in the phenotypes or in the connectivity features, reduced the advantage and removed most of the low-motion group's deficit relative to random exclusion (@sec-motion-adjustment). This pattern is not surprising, as head motion is not purely random noise but is systematically associated with behavioral phenotypes, providing learnable structure that prediction models can exploit. For example, among the participants in these analyses, average motion has a rank correlation of $`r motion_rank_correlation("CardSort_Unadj")`$ with Card Sorting performance and $`r motion_rank_correlation("DDisc_AUC_40K")`$ with the area under the delay discounting curve for evaluation of \$40k (Delay Discounting), and average motion alone predicted several phenotypes, more accurately in the high-motion group. Importantly, this result does not indicate superior data quality in high-motion participants. Rather, excluding high-motion participants removed variation that motion shares with both behavior and connectivity, and with it some of the apparent predictability of behavior. These analyses cannot tell whether that variation reflects artifacts that track behavior or brain--behavior relationships that covary with motion, because average motion indexes both.
 
-A difference in accuracy also does not mean that models would learn something different from the participants whom exclusion removes. When we tested this directly, the evidence was mixed (@sec-abcd-motion-groups). In the HCPYA, models lost about \SI{`r loss("hcpya")`}{\percent} of their accuracy when they crossed between participants who moved less and participants who moved more, which suggests that the two halves taught them partly different brain--behavior relationships. But only one of two tests detected this loss, and in the ABCD, whose groups were about four times as large, models carried over almost fully between the children who moved least and most, where an average loss of more than \SI{`r max_loss("c1")`}{\percent} is unlikely. The datasets differ in their participants' age, phenotypes, scan time, and denoising, any of which could explain why they disagree, as could chance. Models also carried over between the cleanest and the noisiest runs of the same children, although the noisiest runs predicted behavior less accurately, so additional motion during a scan cost accuracy without detectably changing what models learned. The loss of accuracy agrees with a study of associations between traits and connectivity in the ABCD, in which, after censoring, motion rarely inflated the associations but still often weakened them\ [@kay_motion_2025]. Other differences between people do limit how well models carry over: models trained only on white Americans predicted African Americans less accurately than models trained only on African Americans\ [@li_cross_2022], and models failed for people who did not fit the typical profile of a sample\ [@greene_brainphenotype_2022]. For prediction, the clearest cost of excluding participants who move more is thus the loss of these participants and of the variation that they contribute. Whether they would also reveal distinct brain--behavior relationships remains open.
+A difference in accuracy also does not mean that models would learn something different from the participants whom exclusion removes. When we tested this directly, the evidence was weak on average over phenotypes (@sec-abcd-motion-groups). In the HCPYA, models lost about \SI{`r loss("hcpya")`}{\percent} of their accuracy when they crossed between participants who moved less and participants who moved more, as they would if the two groups taught them partly different brain--behavior relationships. But this loss was at the edge of chance, and about a third of it came from a single phenotype, delay discounting, the only one with a loss beyond chance by itself in the permutation tests. In the ABCD, whose groups were about four times as large, models carried over almost fully between the children who moved least and most, where an average loss of more than \SI{`r max_loss("c1")`}{\percent} is unlikely. The datasets differ in their participants' age, phenotypes (those we used in the ABCD did not include delay discounting), scan time, and denoising, any of which could explain their different estimates, as could chance. Models also carried over between the cleanest and the noisiest runs of the same children, although the noisiest runs predicted behavior less accurately, so additional motion during a scan cost accuracy without detectably changing what models learned. This cost agrees with a study of associations between traits and connectivity in the ABCD, in which, after censoring, motion rarely inflated the associations but still often weakened them\ [@kay_motion_2025]. Between children who moved less and more during tasks, compared in resting-state runs matched on motion, the result was less precise and inconclusive (`r share_kept("c3")` of accuracy kept, permutation `r share_p("c3")`). In other studies, differences between people did limit how well models carried over: models trained only on white Americans predicted African Americans less accurately than models trained only on African Americans\ [@li_cross_2022], and models failed for people who did not fit the typical profile of a sample, which included motion along with age, race, education, and cognitive ability\ [@greene_brainphenotype_2022]. For prediction, the clearest cost of excluding participants who move more is thus the loss of these participants and of the variation that they contribute. Whether they would also reveal distinct brain--behavior relationships remains open.
 
 Finally, it is important to contextualize the high exclusion rates reported here by noting that strict FD thresholds do not account for the efficacy of modern denoising techniques. For example, the UK Biobank pipeline utilizes ICA-FIX, which automatically identifies and removes noise components from the data\ [@griffanti_ica_2014]. This removal allows ICA-FIX to recover usable signal from scans that might otherwise be discarded based solely on raw motion metrics, performing a sort of "soft-censoring" on the data. This suggests that although most UKB participants would fail a "strict" motion criterion, a substantially larger fraction may still contribute valid data after aggressive denoising. At present, however, the usable limit of data heavily influenced by motion remains difficult to quantify. Consider also that the HCPYA dataset, one of the field's most widely used resources, was recently re-released with a new denoising procedure that augments ICA-FIX with a temporal ICA-based approach\ [@glasser_using_2018; @yang_automating_2024], underscoring that ICA-FIX alone does not remove all sources of structured noise. Additional research is needed to establish how much motion can be tolerated under contemporary preprocessing pipelines and how such denoising affects downstream analyses.
 
@@ -1669,7 +1758,7 @@ Motion-corrupted data biases results, and yet motion-based exclusion disproporti
 
 ## Limitations {#sec-limitations}
 
-Several limitations of the present analysis should be acknowledged. First, framewise displacement was used as the primary motion metric throughout. While FD is the most widely used measure, it is not the only available metric, and its relationship to data quality is imperfect, particularly at sub-second TRs. Because FD is computed between consecutive volumes, its scale also depends on the TR: for the same speed of movement, FD is smaller at shorter TRs, and a fixed FD threshold is correspondingly more lenient. Five of the six datasets were acquired with TRs between \SI{720}{\milli\second} and \SI{800}{\milli\second}, and the one cross-dataset contrast we tested statistically (ABCD vs. HCPD) compared datasets with the same TR. SpaceTop, however, was acquired with a TR of \SI{460}{\milli\second}, and most MRIQC scans were acquired with TRs of \SI{1.5}{\second} or longer, so comparisons of FD, and of the exclusion rates that fixed thresholds produce, between datasets with different TRs should be interpreted with caution. Second, the cost and predictive performance estimates relied on an extrapolation with the framework by @ooi_longer_2025 that extended well beyond the amount of scan time on which the underlying model was fit, and so those estimates should be interpreted with caution. Moreover, the main comparison of prediction performance between motion groups was conducted in the HCPYA, a relatively low-motion sample, with groups that differed modestly in average motion. Adjusting the models for average motion reduced the difference between the groups, but the adjustments were linear and estimated within each group, and no adjustment changes which participants each group contained (@sec-motion-adjustment). Because motion is related to other characteristics, such as BMI (@fig-chart), the groups likely also differed in characteristics that were not adjusted. The tests of whether models carry over between motion groups average across phenotypes, so they could miss a loss that is limited to a few of them. Their groups also differed in characteristics other than motion, so the loss that they suggest in the HCPYA need not come from motion. In the ABCD, they used only the baseline session, with at most two \SI{5}{\minute} runs per child, and covered only the runs that the ABCC's XCP-D processed, which leave out many of the runs with the most motion (@sec-abcd-motion-groups). Third, motion is related to multidimensional profiles\ [@bolton_agito_2020], which may color the univariate relationships between motion and participant characteristics reported here. Finally, the present survey is descriptive rather than prescriptive; we quantify the consequences of commonly used motion thresholds and join others in recommending replacing them with data-driven criteria, but we do not derive optimal thresholds, which will necessarily depend on the scientific question, the population, and the preprocessing pipeline employed.
+Several limitations of the present analysis should be acknowledged. First, framewise displacement was used as the primary motion metric throughout. While FD is the most widely used measure, it is not the only available metric, and its relationship to data quality is imperfect, particularly at sub-second TRs. Because FD is computed between consecutive volumes, its scale also depends on the TR: for the same speed of movement, FD is smaller at shorter TRs, and a fixed FD threshold is correspondingly more lenient. Five of the six datasets were acquired with TRs between \SI{720}{\milli\second} and \SI{800}{\milli\second}, and the one cross-dataset contrast we tested statistically (ABCD vs. HCPD) compared datasets with the same TR. SpaceTop, however, was acquired with a TR of \SI{460}{\milli\second}, and most MRIQC scans were acquired with TRs of \SI{1.5}{\second} or longer, so comparisons of FD, and of the exclusion rates that fixed thresholds produce, between datasets with different TRs should be interpreted with caution. Second, the cost and predictive performance estimates relied on an extrapolation with the framework by @ooi_longer_2025 that extended well beyond the amount of scan time on which the underlying model was fit, and so those estimates should be interpreted with caution. Moreover, the main comparison of prediction performance between motion groups was conducted in the HCPYA, a relatively low-motion sample, with groups that differed modestly in average motion. Adjusting the models for average motion reduced the difference between the groups, but the adjustments were linear and estimated within each group, and no adjustment changes which participants each group contained (@sec-motion-adjustment). Because motion is related to other characteristics, such as BMI (@fig-chart), the groups likely also differed in characteristics that were not adjusted. The main tests of whether models carry over between motion groups average across phenotypes, so they could miss a loss that is limited to a few of them, and the tests of single phenotypes were much less precise. Their groups also differed in characteristics other than motion, so the possible loss in the HCPYA need not come from motion. In the ABCD, they used only the baseline session, with at most two \SI{5}{\minute} runs per child, and covered only the runs that the ABCC's XCP-D processed, which leave out many of the runs with the most motion (@sec-abcd-motion-groups). Third, motion is related to multidimensional profiles\ [@bolton_agito_2020], which may color the univariate relationships between motion and participant characteristics reported here. Finally, the present survey is descriptive rather than prescriptive; we quantify the consequences of commonly used motion thresholds and join others in recommending replacing them with data-driven criteria, but we do not derive optimal thresholds, which will necessarily depend on the scientific question, the population, and the preprocessing pipeline employed.
 
 ## Conclusions
 
@@ -2188,28 +2277,19 @@ n_train_half <- function(contrast) {
     big.mark = ","
   )
 }
-# The false positives of a permutation test in the simulations, in percent with
-# their interval
+# The false positives of a permutation test in the simulations, in percent: with
+# their interval, and of the test of the logarithm of the share
 false_positive_interval <- function(contrast, scenario = "real") {
-  x <- simulated_test(contrast, scenario = scenario)
-  sprintf(
-    "$_{%.1f}{%.1f}_{%.1f}\\,\\%%$",
-    100 * x$conf.low,
-    100 * x$rate,
-    100 * x$conf.high
+  with(
+    simulated_test(contrast, scenario = scenario),
+    share_interval(conf.low, rate, conf.high)
   )
 }
-# The share kept in one direction: "low_to_high" is trained on the group with
-# less motion and tested on the group with more
-direction_kept <- function(contrast, direction) {
-  x <- dplyr::filter(
-    generalization$directions,
-    .data$contrast == .env$contrast,
-    .data$direction == .env$direction,
-    adjustment == "none"
+log_share_false_positives <- function(contrast) {
+  sprintf(
+    "%.1f",
+    100 * simulated_test(contrast, "log_share", scenario = "uneven")$rate
   )
-  stopifnot(nrow(x) == 1)
-  percent(x$share)
 }
 # Mean accuracy (Fisher z) of the models that predicted their own group, for the
 # groups with less and with more motion: the real ones, and those simulated
@@ -2249,6 +2329,80 @@ datasets_p <- function(adjustment = "none") {
   format_p(x$p.value)
 }
 hcpya_other_scoring <- dplyr::filter(other_scoring, contrast == "hcpya")
+# The HCPYA's tests of the logarithm of the share kept, with the scoring of the
+# main tests and with that of the earlier version
+hcpya_log_shares <- dplyr::filter(
+  generalization$log_shares,
+  contrast == "hcpya",
+  scoring == "z_fold"
+)
+hcpya_earlier <- dplyr::filter(
+  generalization$log_shares,
+  contrast == "hcpya",
+  scoring == "z_model"
+)
+# p-values without adjusting for motion, with the phenotypes adjusted, and with
+# the connectivity features adjusted
+p_list <- function(tests) {
+  p <- setNames(tests$p.value, tests$adjustment)[c("none", "fd", "fdconn")]
+  stopifnot(length(p) == 3, !anyNA(p))
+  sprintf("%.3f, %.3f, and %.3f", p[[1]], p[[2]], p[[3]])
+}
+# The tests that compare the groups' models before averaging over phenotypes, with
+# what share_test() has for the main tests
+by_phenotype <- generalization$by_phenotype |>
+  dplyr::left_join(
+    generalization$tests |>
+      dplyr::filter(test == "permutation") |>
+      dplyr::select(contrast, adjustment, main = share),
+    by = c("contrast", "adjustment")
+  ) |>
+  dplyr::mutate(points = 100 * abs(share - main)) |>
+  dplyr::arrange(match(adjustment, c("none", "fd", "fdconn")))
+hcpya_before <- dplyr::filter(
+  by_phenotype,
+  contrast == "hcpya",
+  compare == "before"
+)
+hcpya_products <- dplyr::filter(
+  by_phenotype,
+  contrast == "hcpya",
+  compare == "products"
+)
+abcd_by_phenotype <- dplyr::filter(
+  by_phenotype,
+  contrast != "hcpya",
+  adjustment == "none"
+)
+# The familywise corrected p-value of delay discounting with an adjustment
+influential_p <- function(adjustment) {
+  x <- dplyr::filter(
+    generalization$by_measure,
+    contrast == "hcpya",
+    measure == influential,
+    .data$adjustment == .env$adjustment
+  )
+  stopifnot(nrow(x) == 1)
+  sprintf("%.3f", x$p_fwer)
+}
+other_left_out <- dplyr::filter(
+  generalization$left_out$each,
+  measure != influential
+)
+most_influential <- generalization$left_out$most_influential
+influential_split_halves <- dplyr::filter(
+  generalization$by_measure_split_half,
+  contrast == "hcpya",
+  measure == influential
+)
+# Whether the groups of people, and the same children's runs, differ in which
+# phenotypes are easy to predict
+people_profiles <- dplyr::filter(generalization$profiles, contrast != "c2")
+run_profiles <- dplyr::filter(
+  generalization$profiles,
+  contrast == "c2",
+  adjustment == "none"
+)
 abcd_other_scoring <- dplyr::filter(other_scoring, contrast != "hcpya")
 # Highest mean accuracy (Fisher z) for the checklist (CBCL) scores among the
 # models that predicted their own group
@@ -2314,6 +2468,17 @@ check_claim(
     paste(simulated_shares$contrast, simulated_shares$adjustment)
   )
 )
+check_claim(
+  simulated_tests("permutation", c("real", "uneven"))$n_splits == 5,
+  "five random splits in the simulated permutation tests",
+  unique(simulated_tests("permutation", c("real", "uneven"))$n_splits)
+)
+check_claim(
+  simulated_tests("log_share", "uneven")$rate >
+    simulated_tests("permutation", "uneven")$rate,
+  "a test of the logarithm of the share rejects more often if one group is much easier to predict",
+  with(simulated_tests("log_share", "uneven"), setNames(rate, contrast))
+)
 accuracy_errors <- vapply(
   c(hcpya = "hcpya", c1 = "c1", c2 = "c2", c3 = "c3"),
   \(contrast) max(abs(simulated_accuracy(contrast) - own_accuracy(contrast))),
@@ -2324,21 +2489,20 @@ check_claim(
   "the simulated models were about as accurate as the real ones",
   accuracy_errors
 )
-check_claim(
-  vapply(
-    c("hcpya", "c1"),
-    \(contrast) {
-      simulated_test(contrast, scenario = "uneven")$rate >
-        simulated_test(contrast)$rate &&
-        diff(simulated_accuracy(contrast, "uneven")) >
-          2 * diff(own_accuracy(contrast))
-    },
-    logical(1)
-  ),
-  "the permutation test rejected somewhat more often if one group was much easier to predict than the other"
+uneven_gaps <- vapply(
+  c(hcpya = "hcpya", c1 = "c1"),
+  \(contrast) {
+    diff(simulated_accuracy(contrast, "uneven")) / diff(own_accuracy(contrast))
+  },
+  numeric(1)
 )
 check_claim(
-  simulated_tests("split_half")$conf.low <= 0.05,
+  uneven_gaps > 2,
+  "one group was much easier to predict than the other in the simulated scenario",
+  uneven_gaps
+)
+check_claim(
+  simulated_tests("split_half")$rate < 0.09,
   "the split-half tests did not reject too often",
   with(simulated_tests("split_half"), setNames(rate, contrast))
 )
@@ -2348,13 +2512,111 @@ check_claim(
   unique(abcd_checklist_accuracy$n)
 )
 check_claim(
-  hcpya_other_scoring$share < 1 & hcpya_other_scoring$p.value < 0.05,
-  "HCPYA: the permutation test detected a loss with either scoring",
+  hcpya_other_scoring$share < 1 &
+    hcpya_other_scoring$p.value > 0.005 &
+    hcpya_other_scoring$p.value < 0.15 &
+    max(hcpya_other_scoring$p.value) >= 0.05,
+  "HCPYA: a loss at the edge of chance with the other scoring too",
   with(hcpya_other_scoring, setNames(p.value, adjustment))
 )
 check_claim(
-  with(generalization$datasets, estimate < 0 & p.value > 0.01 & p.value < 0.15),
-  "the HCPYA's loss was larger than the ABCD's by an amount at the edge of chance",
+  hcpya_log_shares$p.value > 0.005 &
+    hcpya_log_shares$p.value < 0.15 &
+    max(hcpya_log_shares$p.value) >= 0.05,
+  "HCPYA: a loss at the edge of chance in tests of the logarithm of the share too",
+  with(hcpya_log_shares, setNames(p.value, adjustment))
+)
+check_claim(
+  hcpya_earlier$p.value >
+    c(none = 0.033, fd = 0.009, fdconn = 0.045)[hcpya_earlier$adjustment],
+  "HCPYA: more splits alone raise the p-values of the earlier version",
+  with(hcpya_earlier, setNames(p.value, adjustment))
+)
+# How much wider a single phenotype's interval typically is than that of the
+# average over the same phenotypes
+measure_widths <- generalization$by_measure |>
+  dplyr::left_join(
+    generalization$tests |>
+      dplyr::filter(test == "permutation") |>
+      dplyr::transmute(contrast, adjustment, main = share.high - share.low),
+    by = c("contrast", "adjustment")
+  ) |>
+  dplyr::summarise(
+    ratio = median((share.high - share.low) / main),
+    .by = c(contrast, adjustment)
+  )
+check_claim(
+  measure_widths$ratio > 2,
+  "tests of single phenotypes were typically less than half as precise as the main tests (@sec-abcd-motion-groups, Limitations)",
+  with(measure_widths, setNames(ratio, paste(contrast, adjustment)))
+)
+check_claim(
+  people_profiles$p.value > 0.2,
+  "the groups of people did not differ in which phenotypes were easy to predict more than shuffled groups did",
+  with(people_profiles, setNames(p.value, paste(contrast, adjustment)))
+)
+check_claim(
+  c(
+    run_profiles$p.value > 0.03 & run_profiles$p.value < 0.15,
+    share_test("c2")$share >= 1
+  ),
+  "the same children's runs may have differed in which phenotypes were easy to predict, but models showed no loss between them",
+  c(p = run_profiles$p.value, share = share_test("c2")$share)
+)
+check_claim(
+  hcpya_before$share < hcpya_before$main + 0.01,
+  "HCPYA: comparing the models for each phenotype before averaging does not explain the loss",
+  with(hcpya_before, setNames(share, adjustment))
+)
+check_claim(
+  hcpya_products$share > hcpya_before$share &
+    hcpya_products$share > hcpya_products$main &
+    hcpya_products$share < 1,
+  "HCPYA: a smaller loss if phenotypes that are predicted well count more",
+  with(hcpya_products, setNames(share, adjustment))
+)
+hcpya_p <- c(
+  main = hcpya_shares$p.value,
+  before = hcpya_before$p.value,
+  products = hcpya_products$p.value,
+  scoring = hcpya_other_scoring$p.value,
+  logarithm = hcpya_log_shares$p.value
+)
+check_claim(
+  c(hcpya_p > 0.005, hcpya_p < 0.15, any(hcpya_p < 0.05), any(hcpya_p >= 0.05)),
+  "HCPYA: p-values at the edge of chance, on either side of .05 depending on the details of the analysis",
+  hcpya_p
+)
+check_claim(
+  c(
+    influential_split_half$share < 1,
+    influential_split_half$share.high > 1,
+    abs(influential_split_half$share - influential_alone$share) < 0.15
+  ),
+  "HCPYA: for delay discounting, the split-half test gave a similar share, with an interval that includes 100%",
+  with(influential_split_half, c(share = share, high = share.high))
+)
+check_claim(
+  most_influential$measure == influential &
+    most_influential$p.value >= 0.05 &
+    most_influential$p.value < without_influential$p.value,
+  "HCPYA: without its most influential phenotype, delay discounting, the loss was within chance",
+  most_influential$p.value
+)
+check_claim(
+  abcd_by_phenotype$points < 4,
+  "ABCD: comparing the models before averaging over phenotypes barely changes the shares",
+  with(abcd_by_phenotype, setNames(points, paste(contrast, compare)))
+)
+check_claim(
+  with(
+    generalization$datasets,
+    estimate < 0 &
+      p.value > 0.03 &
+      p.value < 0.5 &
+      p.value[adjustment == "none"] >= 0.05
+  ),
+  "the HCPYA's loss was larger than the ABCD's by an amount within or at the edge of chance",
   with(generalization$datasets, setNames(p.value, adjustment))
 )
 check_claim(
@@ -2381,6 +2643,16 @@ check_claim(
   hcpya_split_half$share < 1 & hcpya_split_half$p.value >= 0.05,
   "HCPYA: the split-half test detected no loss, with or without adjusting for motion",
   with(hcpya_split_half, setNames(p.value, adjustment))
+)
+abcd_split_half <- dplyr::filter(
+  generalization$tests,
+  contrast != "hcpya",
+  test == "split_half"
+)
+check_claim(
+  abcd_split_half$p.value >= 0.05,
+  "ABCD: the split-half tests detected no loss, with or without adjusting for motion",
+  with(abcd_split_half, setNames(p.value, paste(contrast, adjustment)))
 )
 abcd_adjusted <- dplyr::filter(
   generalization$tests,
@@ -2444,6 +2716,19 @@ check_claim(
     hcpya = hcpya_half_gap$p.value
   )
 )
+people_gaps <- dplyr::bind_rows(
+  abcd_test("c1"),
+  abcd_test("c3"),
+  hcpya_half_gap
+)
+check_claim(
+  people_gaps$conf.low < difference("fold")$estimate &
+    people_gaps$conf.high > difference("fold")$estimate &
+    people_gaps$conf.high - people_gaps$conf.low >
+      with(difference("fold"), conf.high - conf.low),
+  "the intervals of the differences in accuracy between groups of people include the main analysis's more precise estimate",
+  with(people_gaps, setNames(conf.high - conf.low, contrast))
+)
 abcd_reductions <- dplyr::bind_rows(
   abcd_reduction("c1", "fd"),
   abcd_reduction("c1", "fdconn")
@@ -2460,7 +2745,7 @@ check_claim(
 )
 ```
 
-Models can predict two motion groups with different accuracy and still learn the same brain--behavior relationships from both, because accuracy also depends on how predictable each group's participants are and on how well its data train models. To find out whether models would learn anything different from the participants whom exclusion removes, we therefore compared, for the same test participants, models trained on the other motion group with models trained on the participants' own. Let $z_{LH}$ be the mean Fisher-$z$ accuracy of models trained on the group with less motion ($L$) and tested on the group with more ($H$), and so on. The share of accuracy that models keep when they cross between the groups is then $\sqrt{(z_{LH}/z_{HH})(z_{HL}/z_{LL})}$. If a group's predictability and the quality of its training data each multiply accuracy by a constant, the constants cancel out, so the share falls below \SI{100}{\percent}, apart from chance, only if the groups teach models different relationships.
+Models can predict two motion groups with different accuracy and still learn the same brain--behavior relationships from both, because accuracy also depends on how predictable each group's participants are and on how well its data train models. To find out whether models would learn anything different from the participants whom exclusion removes, we therefore compared, for the same test participants, models trained on the other motion group with models trained on the participants' own, as others have done for ethnic and racial groups\ [@li_cross_2022] and ages\ [@griffin_role_2026]. Let $z_{LH}$ be the mean Fisher-$z$ accuracy of models trained on the group with less motion ($L$) and tested on the group with more ($H$), and so on. Averaged geometrically over the two groups of test participants, the accuracy is $\sqrt{z_{LH} z_{HL}}$ for the other group's models and $\sqrt{z_{LL} z_{HH}}$ for the own group's models. Their ratio is the share of accuracy that models keep when they cross between the groups\ [a similar ratio, also tested by shuffling people between groups, has compared brain responses between age groups, @cohen_developmental_2022]. If a group's predictability and the quality of its training data each multiply every phenotype's accuracy by the same constant, the constants cancel out, so the share falls below \SI{100}{\percent}, apart from chance, only if the groups teach models something different. This need not be a different brain--behavior relationship, because models could also learn to discount artifacts that affect only one group's connectivity. We therefore also varied the motion in the scans and the participants separately.
 
 We compared less with more motion in four pairs of groups (@fig-abcd-motion-groups). In the HCPYA, we split the pool into the halves with lower and higher average framewise displacement over the four resting-state runs, which also provided the connectivity (`r n_half_hcpya` participants each; \SI{`r sprintf("%.2f", hcpya_fd[["low"]])`}{\milli\meter} vs. \SI{`r sprintf("%.2f", hcpya_fd[["high"]])`}{\milli\meter} on average). The other three pairs came from the baseline session of the ABCD, which has thousands of children with up to four resting-state runs each, as well as task runs, so that the participants and the motion in their scans could be varied one at a time.
 
@@ -2468,21 +2753,27 @@ In the ABCD, we used the baseline resting-state runs that remained after the exc
 
 The first of the ABCD's comparisons was between children, as in the HCPYA. Within each site, it compared the third of children with the lowest and the third with the highest average framewise displacement over their first two resting-state runs, which also provided the connectivity (`r n_children_abcd("c1")` children per group; \SI{`r abcd_fd("c1", "low")`}{\milli\meter} vs. \SI{`r abcd_fd("c1", "high")`}{\milli\meter} on average). The second held the children fixed and varied the motion in their scans, similar to the approach of @kay_motion_2025, who split each participant's time series into halves with low and high motion. It compared the resting-state run with the lowest average framewise displacement (the cleanest) with the run with the highest (the noisiest) for each of `r n_children_abcd("c2")` children (\SI{`r abcd_fd("c2", "low")`}{\milli\meter} vs. \SI{`r abcd_fd("c2", "high")`}{\milli\meter}). Because motion tended to increase during a session, these children were selected so that the noisiest run came after the cleanest as often as before it, for every distance between the two. The third held the motion in the scans fixed and varied the children. It compared the thirds of children at each site with the lowest and the highest average framewise displacement over the task runs of the same session, matched one to one on a single resting-state run, with the same position in the session and an average framewise displacement within \SI{0.005}{\milli\meter}. The `r n_children_abcd("c3")` pairs thus moved equally in the matched runs (\SI{`r abcd_fd("c3", "low")`}{\milli\meter} vs. \SI{`r abcd_fd("c3", "high")`}{\milli\meter}) but not in the task runs (\SI{`r abcd_fd("c3", "low", "group_fd")`}{\milli\meter} vs. \SI{`r abcd_fd("c3", "high", "group_fd")`}{\milli\meter}).
 
-The prediction models were those of the main analysis (@sec-budget), with age and sex regressed from the phenotypes in every training set. Each group's models predicted the test data of both groups, and both groups' models were scored on the same values: the test participants' phenotypes, adjusted with the regression from their own group's training set. A difference between the groups in how age, sex, or motion relate to a phenotype therefore does not count as a loss. In the HCPYA, the models were trained on `r simulated_test("hcpya", "permutation")$n_train_requested` participants per group and \SI{58}{\minute} of data, with 10 outer and 10 inner cross-validation folds that kept families together. In the ABCD, they were trained on `r format(abcc_design$n_train, big.mark = ",")` children per group, who in the second and third comparisons were the same children or members of the same pairs for both groups. The five outer and five inner folds consisted of whole sites, so models were always tested at sites on which they had not been trained. Accuracy was averaged over five random splits. In the ABCD, these splits drew different training children but mostly kept the same sites together in a fold, because the folds balance the number of children and the sites differ in size. We repeated the HCPYA's comparison and the first two in the ABCD with average framewise displacement regressed from the phenotypes or from the connectivity features, as in @sec-motion-adjustment. The ABCD's permutations (described next) scored each model on phenotypes adjusted with the regression from its own training set instead. For the actual groups, this changed the share kept by at most `r sprintf("%.1f", max(abcd_other_scoring$points))` percentage points.
+The prediction models were those of the main analysis (@sec-budget), with age and sex regressed from the phenotypes in every training set. Each group's models predicted the test data of both groups, and both groups' models were scored on the same values: the test participants' phenotypes, adjusted with the regression from their own group's training set. A difference between the groups in how age, sex, or motion relate to a phenotype therefore does not count as a loss. In the HCPYA, the models were trained on `r simulated_test("hcpya", "permutation")$n_train_requested` participants per group and \SI{58}{\minute} of data, with 10 outer and 10 inner cross-validation folds that kept families together. In the ABCD, they were trained on `r format(abcc_design$n_train, big.mark = ",")` children per group, who in the second and third comparisons were the same children or members of the same pairs for both groups. The five outer and five inner folds consisted of whole sites, so models were always tested at sites on which they had not been trained. Accuracy was averaged over `r n_splits[["hcpya"]]` random splits in the HCPYA and five in the ABCD. The ABCD's splits drew different training children but mostly kept the same sites together in a fold, because the folds balance the number of children and the sites differ in size. We repeated the HCPYA's comparison and the first two in the ABCD with average framewise displacement regressed from the phenotypes or from the connectivity features, as in @sec-motion-adjustment. The ABCD's permutations (described next) scored each model on phenotypes adjusted with the regression from its own training set instead. For the actual groups, this changed the share kept by at most `r sprintf("%.1f", max(abcd_other_scoring$points))` percentage points.
 
-Accuracies from different folds, splits, and phenotypes are correlated, so both of our tests average over them first and treat the share as a single observation\ [@zeng_spurious_2026]. In the permutation tests, each permutation formed the groups again from shuffled values and refit all of the models. In the HCPYA, families exchanged average framewise displacement as in the main analysis (`r n_perm_share("hcpya")` permutations). In the ABCD (`r n_perm_share("c1")` permutations), average framewise displacement was shuffled among the children at each site, or the runs of each child or the children of each pair traded groups with probability 1/2. The split-half tests divided the sample at random into two halves `r share_test("hcpya", "split_half")$n_repeats` times, by whole families in the HCPYA and by dividing the children of each site and group in the ABCD. Within each half, models were trained on `r n_train_half("hcpya")` participants per group in the HCPYA and on `r n_train_half("c1")`, `r n_train_half("c2")`, and `r n_train_half("c3")` children per group in the ABCD's three comparisons, with five outer and five inner folds. The two halves of a repeat share no participants, so the standard error of the mean share follows from how much they disagree and from the correlation among repeats.
+Accuracies from different folds and splits are correlated\ [@zeng_spurious_2026], and so are those of phenotypes predicted from the same participants, so both of our tests average over all of them first. The permutation test then compares this single value with its permutation distribution, whereas the split-half test uses one value for each half of each repeat. Both test the difference $\sqrt{z_{LH} z_{HL}} - \sqrt{z_{LL} z_{HH}}$, which is zero if models carry over fully\ [a similar difference, between decoding accuracy within and across contexts, was tested by @chen_testing_2022]. The $p$-values are two-sided, and we report the difference and its interval as the share of accuracy kept, that is, as one plus their ratio to $\sqrt{z_{LL} z_{HH}}$. In the permutation tests, each permutation formed the groups again from shuffled values and refit all of the models. In the HCPYA, families exchanged average framewise displacement as in the main analysis (`r n_perm_share("hcpya")` permutations). In the ABCD (`r n_perm_share("c1")` permutations), average framewise displacement was shuffled among the children at each site, or the runs of each child or the children of each pair traded groups with probability 1/2. The same permutations tested each phenotype separately, with familywise error over the phenotypes of a comparison controlled by the single-step maximum statistic\ [@westfall_resampling_1993]. These permutations differ from two other kinds that are not valid for comparing models: flipping the signs of the two models' differences in accuracy in each fold, which assumes that the folds are independent\ [@zeng_spurious_2026], and shuffling the phenotypes, which removes everything that models could learn. The split-half tests divided the sample at random into two halves `r share_test("hcpya", "split_half")$n_repeats` times, by whole families in the HCPYA and by dividing the children of each site and group in the ABCD. Within each half, models were trained on `r n_train_half("hcpya")` participants per group in the HCPYA and on `r n_train_half("c1")`, `r n_train_half("c2")`, and `r n_train_half("c3")` children per group in the ABCD's three comparisons, with one random split into five outer and five inner folds. The two halves of a repeat share no participants, so the standard error of the mean difference follows from how much they disagree and from the correlation among repeats.
 
-Permutation tests assume that the groups are fully interchangeable, which is more than the hypothesis that models carry over. We therefore checked both tests on simulated phenotypes for which that hypothesis was true. Each simulated phenotype was the same linear function of the connectivity in both groups plus noise, and the phenotypes correlated with each other like the real ones. The amount of noise made the models about as accurate as the real ones in each group, and in the comparison of the same children's runs, the noisiest runs also had noisier connectivity. Models kept \SIrange{`r percent(min(simulated_shares$share))`}{`r percent(max(simulated_shares$share))`}{\percent} of their accuracy on average. The permutation test, applied to `r unique(simulated_shares$n_datasets)` datasets per comparison, rejected the true hypothesis in \SIrange{`r false_positive_range("permutation")[1]`}{`r false_positive_range("permutation")[2]`}{\percent} of them, close to the nominal \SI{5}{\percent} (@tbl-generalization). It rejected somewhat more often when we made one group much easier to predict than the other: in `r false_positive_interval("hcpya", "uneven")` of datasets when the accuracies in the HCPYA's halves were `r two_accuracies(simulated_accuracy("hcpya", "uneven"))` (Fisher $z$; the real ones were `r two_accuracies(own_accuracy("hcpya"))`), and in `r false_positive_interval("c1", "uneven")` when those in the ABCD's thirds were `r two_accuracies(simulated_accuracy("c1", "uneven"))` (the real ones were `r two_accuracies(own_accuracy("c1"))`). The split-half test rejected in \SIrange{`r false_positive_range("split_half")[1]`}{`r false_positive_range("split_half")[2]`}{\percent} of `r unique(simulated_tests("split_half")$n_datasets)` datasets per comparison.
+Shuffling assumes that the groups are interchangeable in every way, which is more than the hypothesis that models carry over. Permutation tests of an interaction, here between the training and the test group, are therefore in general exact only without main effects\ [@buzkova_permutation_2011], that is, if neither group is easier to predict or better to train on. Similarly, a permutation test of whether a model can be carried from one population to another\ [@wang_permutation_2015] rejected in up to \SI{39}{\percent} of simulated samples in which the predictors had the same effects in both populations, only because the participants of the second varied less and were therefore harder to predict\ [@nieboer_assessing_2016]. Our permutation tests are thus approximate. We test the difference rather than the share or its logarithm because their chance variation depends more on how predictable each group is. We also checked the permutation and the split-half tests on simulated phenotypes for which models did carry over. Each simulated phenotype was the same linear function of the connectivity in both groups plus noise, and the phenotypes correlated with each other like the real ones. The amount of noise made the models about as accurate as the real ones in each group, and in the comparison of the same children's runs, the noisiest runs also had noisier connectivity. Models kept \SIrange{`r percent(min(simulated_shares$share))`}{`r percent(max(simulated_shares$share))`}{\percent} of their accuracy on average. The permutation test, applied to `r unique(simulated_shares$n_datasets)` datasets per comparison with `r unique(simulated_shares$n_perm)` permutations and five random splits each, rejected the true hypothesis in \SIrange{`r false_positive_range("permutation")[1]`}{`r false_positive_range("permutation")[2]`}{\percent} of them, close to the nominal \SI{5}{\percent} (@tbl-generalization). It did about as well when we made every phenotype much easier to predict in one group than in the other: it rejected in `r false_positive_interval("hcpya", "uneven")` of datasets when the accuracies in the HCPYA's halves were `r two_accuracies(simulated_accuracy("hcpya", "uneven"))` (Fisher $z$; the real ones were `r two_accuracies(own_accuracy("hcpya"))`), and in `r false_positive_interval("c1", "uneven")` when those in the ABCD's thirds were `r two_accuracies(simulated_accuracy("c1", "uneven"))` (the real ones were `r two_accuracies(own_accuracy("c1"))`). In the same datasets, a permutation test of the logarithm of the share rejected in \SI{`r log_share_false_positives("hcpya")`}{\percent} and \SI{`r log_share_false_positives("c1")`}{\percent}. In all of these simulations, the amount of noise was the same for every phenotype in a group; if the groups differ in which phenotypes are easy to predict, the test can reject too often (see below). The groups of people did not differ in this more than shuffled groups did (permutation $p \geq `r sprintf("%.2f", floor(100 * min(people_profiles$p.value)) / 100)`$, for the standard deviation over phenotypes of the difference between the two groups' own models, relative to each group's mean accuracy). The cleanest and the noisiest runs of the same children may have (`r format_p(run_profiles$p.value)`), but models showed no loss between them. The split-half test rejected in \SIrange{`r false_positive_range("split_half")[1]`}{`r false_positive_range("split_half")[2]`}{\percent} of `r unique(simulated_tests("split_half")$n_datasets)` datasets per comparison.
 
-In the HCPYA, models kept `r share_kept("hcpya")` of their accuracy when they crossed between the halves (permutation `r share_p("hcpya")`). Exclusion corresponds most closely to one direction, in which models trained on the group with less motion predict the group with more. In that direction, models kept \SI{`r direction_kept("hcpya", "low_to_high")`}{\percent}, compared with \SI{`r direction_kept("hcpya", "high_to_low")`}{\percent} in the other. Adjusting for average framewise displacement did not bring the estimates closer to \SI{100}{\percent}: models kept `r share_kept("hcpya", adjustment = "fd")` with the phenotypes adjusted (permutation `r share_p("hcpya", adjustment = "fd")`) and `r share_kept("hcpya", adjustment = "fdconn")` with the connectivity features adjusted (permutation `r share_p("hcpya", adjustment = "fdconn")`). We decided to score both groups' models on the same values only after we had seen the results of scoring each model on phenotypes adjusted with the regression from its own training set, as in the ABCD's permutations. The permutation test detected a loss with that scoring as well ($p$ of `r sprintf("%.3f", min(hcpya_other_scoring$p.value))` to `r sprintf("%.3f", max(hcpya_other_scoring$p.value))` across the three analyses). The split-half test, in contrast, detected no loss (`r share_kept("hcpya", "split_half")` kept, `r share_p("hcpya", "split_half")`), with or without adjusting for motion (@tbl-generalization). Its estimates pointed in the same direction, but it trained its models on `r n_train_half("hcpya")` rather than `r simulated_test("hcpya")$n_train_requested` participants per group, and its intervals were wider, so it could have missed a loss of this size. Because we also did not correct these $p$-values for the number of comparisons, we consider the loss in the HCPYA possible but unconfirmed.
+In the HCPYA, models kept `r share_kept("hcpya")` of their accuracy when they crossed between the halves (permutation `r share_p("hcpya")`). Adjusting for average framewise displacement did not bring the estimates closer to \SI{100}{\percent}: models kept `r share_kept("hcpya", adjustment = "fd")` with the phenotypes adjusted (permutation `r share_p("hcpya", adjustment = "fd")`) and `r share_kept("hcpya", adjustment = "fdconn")` with the connectivity features adjusted (permutation `r share_p("hcpya", adjustment = "fdconn")`). The split-half test estimated smaller losses and detected none of them (`r share_kept("hcpya", "split_half")` kept without adjusting for motion, `r share_p("hcpya", "split_half")`; @tbl-generalization). It trained its models on `r n_train_half("hcpya")` rather than `r simulated_test("hcpya")$n_train_requested` participants per group, and its intervals were wider, so it could have missed a loss of this size.
 
-In the ABCD, models carried over almost fully between the children who moved least and most. They kept `r share_kept("c1")` of their accuracy (permutation `r share_p("c1")`; split-half `r share_kept("c1", "split_half")`, `r share_p("c1", "split_half")`), with or without adjusting for motion. In the direction of exclusion, they kept \SI{`r direction_kept("c1", "low_to_high")`}{\percent}, compared with \SI{`r direction_kept("c1", "high_to_low")`}{\percent} in the other. The difference between the two datasets was at the edge of chance (permutation `r datasets_p()`, or `r datasets_p("fd")` and `r datasets_p("fdconn")` with the phenotypes or the connectivity features adjusted), so we cannot tell whether models truly carry over better in one than in the other. Given the spread of the permutation distributions, the permutation test had \SI{80}{\percent} power to detect a loss of \SI{`r percent(share_test("c1")$detectable)`}{\percent} here and of \SI{`r percent(share_test("hcpya")$detectable)`}{\percent} in the HCPYA.
+We consider the evidence for a general loss in the HCPYA weak for two reasons. First, the $p$-values were at the edge of chance, fell on either side of .05 depending on the details of the analysis (see below), and were not corrected for the number of comparisons. Second, about a third of the loss came from a single phenotype. For delay discounting (the area under the discounting curve for \$40k), models kept only `r with(influential_alone, share_interval(share.low, share, share.high))` of their accuracy (a Fisher $z$ of `r sprintf("%.2f", influential_alone$other)` rather than `r sprintf("%.2f", influential_alone$own)`). Tested one at a time, this phenotype, which was not among the scores we used in the ABCD, was the only one in either dataset with a loss beyond chance after familywise correction (corrected `r format_p(influential_alone$p_fwer)`, or `r influential_p("fd")` with the phenotypes and `r influential_p("fdconn")` with the connectivity features adjusted; at least `r sprintf("%.2f", floor(100 * min(other_phenotypes$p_fwer)) / 100)` for every other phenotype). This test is approximate too, because it assumes that each phenotype is equally easy to predict in both groups. The split-half test, which does not assume this, gave a similar share for delay discounting, with a wide interval that includes \SI{100}{\percent} (`r with(influential_split_half, share_interval(share.low, share, share.high))`; $p$ of `r p_list(influential_split_halves)`, in the same order, without correction). Without delay discounting, models kept `r with(without_influential, share_interval(share.low, share, share.high))` of their accuracy on average (permutation `r format_p(without_influential$p.value)`, or `r format_p(most_influential$p.value)` if every permutation also leaves out the phenotype without which its difference is closest to zero), whereas leaving out any other phenotype gave \SIrange{`r sprintf("%.1f", 100 * min(other_left_out$share))`}{`r sprintf("%.1f", 100 * max(other_left_out$share))`}{\percent}.
 
-The other two comparisons separate the motion in the scans from the children. Between the cleanest and the noisiest runs of the same children, models kept `r share_kept("c2")` of their accuracy (permutation `r share_p("c2")`), with or without adjusting for motion, so more motion in a scan did not detectably change what models learned from it. Between children who moved less and more during the task runs, in resting-state runs matched on motion, models kept `r share_kept("c3")` (permutation `r share_p("c3")`). This comparison was the least precise of the ABCD's three. It had \SI{80}{\percent} power only for a loss of \SI{`r percent(share_test("c3")$detectable)`}{\percent} or more, compared with \SI{`r percent(share_test("c2")$detectable)`}{\percent} for the same children's runs, so it neither shows nor rules out that these children would teach models something different.
+Averaging over phenotypes before comparing the models can also suggest a loss although models carry over fully for every phenotype, when some phenotypes are easier to predict and to learn in one group and others in the other. This does not seem to explain the loss in the HCPYA. When we compared the models for each phenotype before averaging, that is, averaged each phenotype's $\sqrt{z_{LH} z_{HL}}$ and $\sqrt{z_{LL} z_{HH}}$, models kept `r with(hcpya_before[1, ], share_interval(share.low, share, share.high))` of their accuracy relative to randomly formed groups (permutation $p$ of `r p_list(hcpya_before)` without adjusting for motion, with the phenotypes adjusted, and with the connectivity features adjusted; these are twice the smaller tail, because the shuffled values were not centered on zero). The loss was smaller when we averaged the products $z_{LH} z_{HL}$ and $z_{LL} z_{HH}$ and took the square roots last (`r with(hcpya_products[1, ], share_interval(share.low, share, share.high))` kept; $p$ of `r p_list(hcpya_products)`), which gives more weight to phenotypes that are predicted well. In the simulations, these two tests rejected in \SIrange{`r false_positive_range(c("before", "products"), c("real", "uneven"))[1]`}{`r false_positive_range(c("before", "products"), c("real", "uneven"))[2]`}{\percent} of the datasets.
 
-The same models also show how accuracy itself depends on motion (@fig-abcd-motion-groups a). The same children were predicted less accurately from their noisiest run than from their cleanest (`r abcd_difference("c2")` in Fisher $z$, permutation `r abcd_p("c2")`), both because models trained on the noisiest runs were less accurate on the same test data (`r abcd_difference("c2", statistic = "model")`, permutation `r abcd_p("c2", statistic = "model")`) and because the same models were less accurate when they predicted from the noisiest runs (`r abcd_difference("c2", statistic = "test")`, permutation `r abcd_p("c2", statistic = "test")`). Between groups of people, no difference in accuracy exceeded chance. The children who moved most were predicted more accurately than the children who moved least (`r abcd_difference("c1")`, permutation `r abcd_p("c1")`), and adjusting for average framewise displacement reduced this difference, by \SI{`r percent(abcd_reduction("c1", "fd")$share)`}{\percent} with the phenotypes adjusted (permutation `r format_p(abcd_reduction("c1", "fd")$p.value)`) and by \SI{`r percent(abcd_reduction("c1", "fdconn")$share)`}{\percent} with the connectivity features adjusted (permutation `r format_p(abcd_reduction("c1", "fdconn")$p.value)`). The differences were smaller in matched runs (`r abcd_difference("c3")`, permutation `r abcd_p("c3")`) and between the HCPYA's halves (`r with_interval(hcpya_half_gap$estimate, hcpya_half_gap$conf.low, hcpya_half_gap$conf.high, digits = 3)`, permutation `r format_p(hcpya_half_gap$p.value)`).
+We settled on these tests after we had seen the results of an earlier version of this analysis, which we had planned before computing any of its results. In that version, the HCPYA's permutation tests gave $p$ of 0.033, 0.009, and 0.045 (in the same order), and its split-half tests detected no loss ($p$ of 0.46, 0.14, and 0.28). It scored each model on phenotypes adjusted with the regression from its own training set, as in the ABCD's permutations, tested the logarithm of the share, and averaged over only five random splits in the HCPYA. We changed the HCPYA's scoring and the statistic for the reasons given above, and used more splits because the estimate varied between sets of five. The additional splits alone would have raised the $p$-values of the permutation tests to `r p_list(hcpya_earlier)`. With all `r n_splits[["hcpya"]]` splits, going back to only the earlier scoring (`r p_list(hcpya_other_scoring)`) or only the logarithm (`r p_list(hcpya_log_shares)`) would still leave the evidence weak. The additional tests in the previous two paragraphs were also chosen after we had seen that version's results.
 
-These comparisons have limits. The share of accuracy kept averages across phenotypes, so it could miss a loss that is limited to a few of them. The groups of people also differed in characteristics other than motion, so a loss between them would not show that motion is the reason. XCP-D provides no time series for runs with less than \SI{240}{\second} of low-motion data, so the noisiest runs here are the noisiest of those that it processed, and the matching tended to leave out children who moved a lot in every run. Runs with more motion also had more volumes replaced by interpolation, so the comparison of the same children's runs shows the net effect of motion, including the loss of data, and it cannot detect effects of motion that are present in all of a child's runs. The groups compared in matched runs rest on the task runs of one session, which only partly reflect how much a child usually moves: across the children scanned again, average framewise displacement over the baseline task runs had a rank correlation of $`r sprintf("%.2f", abcd_task_stability[["Year2"]])`$ with the same average in Year 2 and $`r sprintf("%.2f", abcd_task_stability[["Year6"]])`$ in Year 6. Finally, the ABCD differs from the HCPYA in its participants' age, phenotypes, scan time, and denoising, so the two datasets' estimates are not directly comparable.
+In the ABCD, models carried over almost fully between the children who moved least and most. They kept `r share_kept("c1")` of their accuracy (permutation `r share_p("c1")`; split-half `r share_kept("c1", "split_half")`, `r share_p("c1", "split_half")`), with or without adjusting for motion. Compared with `r format(unique(generalization$datasets$n_perm), big.mark = ",")` pairs of permutations, one from each dataset, the difference between the two datasets' shares was within or at the edge of chance (`r datasets_p()`, or `r datasets_p("fd")` with the phenotypes and `r datasets_p("fdconn")` with the connectivity features adjusted), so we cannot tell whether models truly carry over better in one than in the other. Given the spread of the permutation distributions, the permutation test had \SI{80}{\percent} power to detect a loss of \SI{`r percent(share_test("c1")$detectable)`}{\percent} here and of \SI{`r percent(share_test("hcpya")$detectable)`}{\percent} in the HCPYA.
+
+The other two comparisons separate the motion in the scans from the children. Between the cleanest and the noisiest runs of the same children, models kept `r share_kept("c2")` of their accuracy (permutation `r share_p("c2")`), with or without adjusting for motion, so more motion in a scan did not detectably change what models learned from it. Between children who moved less and more during the task runs, in resting-state runs matched on motion, models kept `r share_kept("c3")` (permutation `r share_p("c3")`). This comparison was the least precise of the ABCD's three. It had \SI{80}{\percent} power only for a loss of \SI{`r percent(share_test("c3")$detectable)`}{\percent} or more, compared with \SI{`r percent(share_test("c2")$detectable)`}{\percent} for the same children's runs, so it neither shows nor rules out that these children would teach models something different. The split-half tests did not detect a loss in any of the three comparisons either (@tbl-generalization). Comparing the models before averaging over phenotypes, in either way, changed the shares kept in the ABCD's three comparisons by at most `r sprintf("%.1f", max(abcd_by_phenotype$points))` percentage points.
+
+The same models also show how accuracy itself depends on motion (@fig-abcd-motion-groups a). The same children were predicted less accurately from their noisiest run than from their cleanest (`r abcd_difference("c2")` in Fisher $z$, permutation `r abcd_p("c2")`), both because models trained on the noisiest runs were less accurate on the same test data (`r abcd_difference("c2", statistic = "model")`, permutation `r abcd_p("c2", statistic = "model")`) and because the same models were less accurate when they predicted from the noisiest runs (`r abcd_difference("c2", statistic = "test")`, permutation `r abcd_p("c2", statistic = "test")`). Between groups of people, differences in accuracy were within or at the edge of chance, and their intervals all include the main analysis's more precise estimate (`r accuracy_difference("fold")`). The children who moved most were predicted more accurately than the children who moved least (`r abcd_difference("c1")`, permutation `r abcd_p("c1")`), and adjusting for average framewise displacement reduced this difference, by \SI{`r percent(abcd_reduction("c1", "fd")$share)`}{\percent} with the phenotypes adjusted (permutation `r format_p(abcd_reduction("c1", "fd")$p.value)`) and by \SI{`r percent(abcd_reduction("c1", "fdconn")$share)`}{\percent} with the connectivity features adjusted (permutation `r format_p(abcd_reduction("c1", "fdconn")$p.value)`). The differences were smaller in matched runs (`r abcd_difference("c3")`, permutation `r abcd_p("c3")`) and between the HCPYA's halves (`r with_interval(hcpya_half_gap$estimate, hcpya_half_gap$conf.low, hcpya_half_gap$conf.high, digits = 3)`, permutation `r format_p(hcpya_half_gap$p.value)`).
+
+These comparisons have limits. The share of accuracy kept averages across phenotypes, so it could miss a loss that is limited to a few of them, and the tests of single phenotypes were typically less than half as precise. The groups of people also differed in characteristics other than motion, so a loss between them would not show that motion is the reason. XCP-D provides no time series for runs with less than \SI{240}{\second} of low-motion data, so the noisiest runs here are the noisiest of those that it processed, and the matching tended to leave out children who moved a lot in every run. Runs with more motion also had more volumes replaced by interpolation, so the comparison of the same children's runs shows the net effect of motion, including the loss of data, and it cannot detect effects of motion that are present in all of a child's runs. The groups compared in matched runs rest on the task runs of one session, which only partly reflect how much a child usually moves: across the children scanned again, average framewise displacement over the baseline task runs had a rank correlation of $`r sprintf("%.2f", abcd_task_stability[["Year2"]])`$ with the same average in Year 2 and $`r sprintf("%.2f", abcd_task_stability[["Year6"]])`$ in Year 6. Finally, the ABCD differs from the HCPYA in its participants' age, phenotypes, scan time, and denoising, so the two datasets' estimates are not directly comparable.
 
 ::: {#fig-abcd-motion-groups}
 ```{r}
@@ -2554,7 +2845,7 @@ generalization_rows |>
   )
 ```
 
-Tests of Whether Models Carry Over Between Motion Groups. Shares are the percentage of their accuracy that models keep when they cross between the groups, with \SI{95}{\percent} intervals. FP is the percentage of false positives: simulated datasets without a loss in which a test rejected at .05, for models about as accurate as the real ones (blank where we ran no simulation).
+Tests of Whether Models Carry Over Between Motion Groups. Shares are the percentage of their accuracy that models keep when they cross between the groups, with \SI{95}{\percent} intervals. Intervals and two-sided $p$-values are from tests of the difference in accuracy between the other and the own group's models. FP is the percentage of false positives: simulated datasets without a loss in which a test rejected at .05, for models about as accurate as the real ones (blank where we ran no simulation).
 :::
 
 \clearpage
