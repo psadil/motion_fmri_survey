@@ -1322,13 +1322,46 @@ list(
     retrieval = "worker",
     resources = worker_resources("models")
   ),
-  # The ABCD's observed groups, scored as the HCPYA's
+  tar_target(
+    cross_perm_chunks,
+    seq_len(CROSS_SIMULATIONS$chunks[["permutation"]]) - 1L,
+    format = "qs"
+  ),
+  tar_target(
+    cross_sim_tasks,
+    seq_len(CROSS_SIMULATIONS$n_tasks) - 1L,
+    format = "qs"
+  ),
+  tar_target(
+    cross_sim_perms_hcpya,
+    simulate_cross_permutations(
+      gram_main,
+      model_pool_table,
+      cross_scenarios_hcpya,
+      cross_perm_chunks,
+      cross_sim_tasks,
+      abcc_n_train = NULL,
+      cross_py,
+      abcc_lrr_py,
+      permute_py,
+      lrr_py,
+      models_py_env,
+      cross_check
+    ),
+    pattern = cross(cross_scenarios_hcpya, cross_perm_chunks, cross_sim_tasks),
+    deployment = "worker",
+    retrieval = "worker",
+    resources = worker_resources("models")
+  ),
+  # The ABCD's observed groups, scored as the HCPYA's, and its simulated
+  # permutation tests
   tarchetypes::tar_map(
     values = tibble::tibble(
       contrast = ABCC_CONTRASTS$contrast,
       gram = rlang::syms(paste0("abcc_gram_", contrast)),
       units = rlang::syms(paste0("abcc_units_", contrast)),
-      cross_adjust = rlang::syms(paste0("cross_adjust_", contrast))
+      cross_adjust = rlang::syms(paste0("cross_adjust_", contrast)),
+      cross_scenarios = rlang::syms(paste0("cross_scenarios_", contrast))
     ),
     names = contrast,
     tar_target(
@@ -1352,14 +1385,30 @@ list(
       deployment = "worker",
       retrieval = "worker",
       resources = worker_resources("abcc")
+    ),
+    tar_target(
+      cross_sim_perms,
+      simulate_cross_permutations(
+        gram,
+        units,
+        cross_scenarios,
+        cross_perm_chunks,
+        cross_sim_tasks,
+        abcc_n_train,
+        cross_py,
+        abcc_lrr_py,
+        permute_py,
+        lrr_py,
+        models_py_env,
+        cross_check
+      ),
+      pattern = cross(cross_scenarios, cross_perm_chunks, cross_sim_tasks),
+      deployment = "worker",
+      retrieval = "worker",
+      resources = worker_resources("abcc")
     )
   ),
   tar_target(cross_half_tasks, seq_len(SPLIT_HALF$n_tasks) - 1L, format = "qs"),
-  tar_target(
-    cross_perm_chunks,
-    seq_len(CROSS_SIMULATIONS$chunks[["permutation"]]) - 1L,
-    format = "qs"
-  ),
   tar_target(
     cross_half_chunks,
     seq_len(CROSS_SIMULATIONS$chunks[["split_half"]]) - 1L,
@@ -1411,26 +1460,6 @@ list(
         scenarios = cross_scenarios
       ),
       pattern = cross(cross_half_chunks, cross_half_tasks),
-      deployment = "worker",
-      retrieval = "worker",
-      resources = worker_resources("abcc")
-    ),
-    tar_target(
-      cross_sim_perms,
-      simulate_cross_permutations(
-        gram,
-        units,
-        cross_scenarios,
-        cross_perm_chunks,
-        abcc_n_train,
-        cross_py,
-        abcc_lrr_py,
-        permute_py,
-        lrr_py,
-        models_py_env,
-        cross_check
-      ),
-      pattern = cross(cross_scenarios, cross_perm_chunks),
       deployment = "worker",
       retrieval = "worker",
       resources = worker_resources("abcc")

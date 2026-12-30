@@ -77,7 +77,7 @@ SURVEY_CONTROLLER=local SURVEY_ROOT_HCPA=... SURVEY_ROOT_HCPD=... SURVEY_ROOT_HC
 
 ### Running on JHPCE
 
-One SLURM job (`run.sbatch`) runs targets' main process, which builds most targets itself. crew.cluster submits workers as further SLURM jobs (`R/cluster.R`) for five kinds of targets: the ingest's batches and the listing of ABCC; the MAC chain (`mac_prep`, `mac0`); the prediction models (`fc`, `gram`, `lrr`, `permutation_runs`, `cross_runs` and their motion-adjusted copies); the ABCD motion-groups experiment (`R/abcc_models.R`) and the other fits of `R/generalization.R`; and targets too large or too slow for the main process (`abcd_spectrum`, which takes about 60 GB, with the four figures made from it, and `icc`).
+One SLURM job (`run.sbatch`) runs targets' main process, which builds most targets itself. crew.cluster submits workers as further SLURM jobs (`R/cluster.R`) for five kinds of targets: the ingest's batches and the listing of ABCC; the MAC chain (`mac_prep`, `mac0`); the prediction models (`fc`, `gram`, `lrr`, `permutation_runs`, `cross_runs` and their motion-adjusted copies, and `cross_sim_perms_hcpya`); the ABCD motion-groups experiment (`R/abcc_models.R`) and the other fits of `R/generalization.R`; and targets too large or too slow for the main process (`abcd_spectrum`, which takes about 60 GB, with the four figures made from it, and `icc`).
 
 1. Clone this repository on JHPCE. The targets store takes about 100 GB. The connectivity adds about 20 GB in `data/fc`, and the ABCD's about 16 GB in `data/abcc_fc`, `data/abcc` and `data/abcc_year2`. Install the environment exactly as locked, and TinyTeX:
 
@@ -133,7 +133,7 @@ One SLURM job (`run.sbatch`) runs targets' main process, which builds most targe
 
    Year 2 uses the measures that at least 75% of its children have. The job stops within minutes if between 5% and 75% of them have a measure, because using it would cost children and leaving it out would cost a measure; `targets::tar_read(abcc_measure_shares_Year2)` lists the shares. If a message from a Year 2 target says to invalidate one of the experiment's targets, add `_Year2` to the name: without it, the baseline's would rerun.
 
-   Whether models trained on one motion group work for the other (`R/generalization.R`, `python/cross_lrr.py`) is in `generalization`. It has a permutation test of each comparison and, as a check, a split-half test. `cross_error_rates` has both tests' false positives in simulated data. These targets should take about 3.5 hours once their workers start:
+   Whether models trained on one motion group work for the other (`R/generalization.R`, `python/cross_lrr.py`) is in `generalization`. It has a permutation test of each comparison and, as a check, a split-half test. `cross_error_rates` has the tests' false positives in simulated data. These targets should take about 6.5 hours once their workers start:
 
    ```bash
    SURVEY_TARGETS=generalization,fig_generalization,abcc_fits,abcc_tests \
@@ -163,7 +163,7 @@ Settings are environment variables, read when the pipeline starts (`R/cluster.R`
 | `SURVEY_LARGE_WORKERS`, `SURVEY_LARGE_MEMORY` | 1, 75 | the worker for ABCD's spectra and `icc`, and its memory (GB) |
 | `SURVEY_ABCC_PILOT`, `SURVEY_ABCC_PERMUTATIONS` | 0, 1000 | the ABCD motion-groups experiment's number of children, drawn at random (0 for all of them; a pilot needs about 1,000, or too few are left to train the models on), and of permutations |
 | `SURVEY_ABCC_WORKERS`, `SURVEY_ABCC_MEMORY` | 50, 3.3 | the experiment's workers, and the memory each requests (GB) |
-| `SURVEY_WORKER_MINUTES`, `SURVEY_WORKER_WALL_MINUTES` | 240, 150 | SLURM's time limit for a worker, and the time after which it takes no new task |
+| `SURVEY_WORKER_MINUTES`, `SURVEY_WORKER_WALL_MINUTES` | 240, 110 | SLURM's time limit for a worker, and the time after which it takes only one more task |
 | `SURVEY_PARTITION`, `SURVEY_SLURM_CONSTRAINT` | `shared`, `intel` | SLURM partition, and the node feature workers need (`none` for any node) |
 | `SURVEY_LOGS` | `logs` | the workers' logs |
 | `SURVEY_LOCAL_WORKERS` | 4 | local ingest, MAC and model workers (one large worker) |

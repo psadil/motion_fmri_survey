@@ -1,7 +1,9 @@
 # Do prediction models carry over between motion groups? For the same test
 # participants, compares models trained on the other group with models trained on
-# their own (python/cross_lrr.py). The share of accuracy kept is tested on the
-# log scale, where a group's difficulty cancels between the two directions.
+# their own (python/cross_lrr.py). Both accuracies are geometric means over the
+# two groups of test participants, so a group's difficulty cancels in their ratio,
+# the share of accuracy kept. The tests are of their difference, whose spread
+# depends less on how predictable each group is.
 #
 # The comparisons are the ABCD's contrasts (R/abcc_models.R), over its cognitive
 # phenotypes, and "hcpya": the halves of the HCPYA's model pool with the lower
@@ -13,13 +15,13 @@ CROSS_COMPARISONS <- c("hcpya", "c1", "c2", "c3")
 # groups, and a split-half test, which does not assume that the groups are
 # interchangeable.
 
-# The HCPYA's permutations. Every one of them leaves at least 366 participants of
+# The HCPYA's permutations. Every one of them leaves at least 364 participants of
 # each half to train on. The ABCD's are abcc_perm.
 CROSS_PERMUTATIONS <- list(
   n_perm = PERMUTATIONS$n_perm,
   n_tasks = PERMUTATIONS$n_tasks,
   seed = PERMUTATIONS$seed,
-  splits = 5L,
+  splits = 25L,
   n_train = 350L,
   n_outer = 10L,
   n_inner = 10L
@@ -36,12 +38,17 @@ SPLIT_HALF <- list(
 )
 
 # Simulations without a difference between the groups' models: datasets per
-# chunk, whose fits share their folds and shuffles, and each test's chunks. With
-# 39 shuffles, a permutation test has a size of exactly 5%.
+# chunk, whose fits share their folds and shuffles, and each test's chunks. The
+# n_perm shuffles of a permutation test are divided among n_tasks tasks per chunk,
+# and average over the ABCD's number of splits: at five, the splits make up only
+# about 5% of the variance of the test's statistic. With 39 shuffles, a permutation
+# test has a size of exactly 5%.
 CROSS_SIMULATIONS <- list(
   n_datasets = 45L,
   chunks = c(permutation = 20L, split_half = 7L),
-  n_perm = 39L
+  n_perm = 39L,
+  n_tasks = 8L,
+  splits = ABCC_PERM_SPLITS
 )
 
 # What the permutation tests are simulated for. The connectivity explains the
@@ -95,15 +102,16 @@ cross_measures <- function(contrast) {
   if (contrast == "hcpya") NULL else as.list(ABCC_OUTCOMES)
 }
 
-# The training size and folds of a comparison's permutations.
+# The training size, folds and splits of a comparison's permutations.
 cross_model <- function(contrast, abcc_n_train) {
   if (contrast == "hcpya") {
-    CROSS_PERMUTATIONS[c("n_train", "n_outer", "n_inner")]
+    CROSS_PERMUTATIONS[c("n_train", "n_outer", "n_inner", "splits")]
   } else {
     list(
       n_train = abcc_n_train$n_train,
       n_outer = ABCC_N_OUTER,
-      n_inner = ABCC_N_INNER
+      n_inner = ABCC_N_INNER,
+      splits = ABCC_PERM_SPLITS
     )
   }
 }
@@ -148,7 +156,7 @@ run_cross_permutations <- function(
       n_train = model$n_train,
       n_outer = model$n_outer,
       n_inner = model$n_inner,
-      splits = CROSS_PERMUTATIONS$splits,
+      splits = model$splits,
       seed = CROSS_PERMUTATIONS$seed,
       covariates = as.list(covariate_names(adjust$covariates)),
       feature_covariates = as.list(covariate_names(adjust$feature_covariates)),
@@ -253,14 +261,15 @@ test_cross_halves <- function(
   )
 }
 
-# The permutation test of a chunk of simulated datasets, in one of the scenarios
-# of CROSS_SCENARIOS (a row), with the real test's training size and folds, and
-# one of the outer splits that abcc_n_train allows (ABCC_SPLITS).
+# Some permutations (task, task + n_tasks, ...) of a chunk of simulated datasets,
+# in one of the scenarios of CROSS_SCENARIOS (a row), with the real test's
+# training size and folds.
 simulate_cross_permutations <- function(
   gram,
   units,
   scenario,
   chunk,
+  task,
   abcc_n_train,
   cross_py,
   abcc_py,
@@ -278,41 +287,272 @@ simulate_cross_permutations <- function(
   stopifnot(
     isTRUE(checked),
     nrow(scenario) == 1L,
-    scenario$contrast == gram$contrast,
-    chunk < length(ABCC_SPLITS)
+    scenario$contrast == gram$contrast
   )
   model <- cross_model(gram$contrast, abcc_n_train)
   adjust <- abcc_adjustment_rows(scenario$adjustment)
   with_pool_file(units, \(units_src, work) {
     dst <- file.path(work, "simulations.parquet")
-    models_module("cross_lrr")$simulate_permutations(
+    models_module("cross_lrr")$run_simulations(
+      task = as.integer(task),
+      n_tasks = CROSS_SIMULATIONS$n_tasks,
+      n_perm = CROSS_SIMULATIONS$n_perm,
       chunk = as.integer(chunk),
       n_datasets = CROSS_SIMULATIONS$n_datasets,
+      explained = list(scenario$low, scenario$high),
       K = gram$K,
       keys = gram$keys,
       units_src = units_src,
       contrast = gram$contrast,
       dst = dst,
-      split = as.integer(chunk),
-      n_perm = CROSS_SIMULATIONS$n_perm,
       n_train = model$n_train,
       n_outer = model$n_outer,
       n_inner = model$n_inner,
-      explained = list(scenario$low, scenario$high),
+      splits = CROSS_SIMULATIONS$splits,
       covariates = as.list(covariate_names(adjust$covariates)),
       feature_covariates = as.list(covariate_names(adjust$feature_covariates)),
       measures = cross_measures(gram$contrast)
     )
-    read_output(dst) |>
-      dplyr::rename(p.value = p_value) |>
-      dplyr::mutate(
-        adjustment = scenario$adjustment,
-        scenario = scenario$scenario
-      )
+    dplyr::mutate(
+      read_output(dst),
+      adjustment = scenario$adjustment,
+      scenario = scenario$scenario
+    )
   })
 }
 
 # Summaries -----------------------------------------------------------------
+
+# Per permutation, averages over phenotypes: the accuracy in each cell (training
+# group, test group), the products of the own group's two cells and of the other
+# group's two, and the square roots of these products (an accuracy below 0 counts
+# as 0). `scoring` is one of SCORINGS in python/cross_lrr.py, whose
+# run_simulations() returns these averages for simulated phenotypes.
+average_cells <- function(permutations, scoring = "z_fold") {
+  permutations |>
+    dplyr::rename_with(
+      \(x) sub(scoring, "z", x, fixed = TRUE),
+      dplyr::starts_with(paste0(scoring, "_"))
+    ) |>
+    dplyr::summarise(
+      own_product = mean(z_low_low * z_high_high),
+      other_product = mean(z_low_high * z_high_low),
+      own_root = mean(sqrt(pmax(z_low_low, 0) * pmax(z_high_high, 0))),
+      other_root = mean(sqrt(pmax(z_low_high, 0) * pmax(z_high_low, 0))),
+      dplyr::across(c(z_low_low, z_low_high, z_high_low, z_high_high), mean),
+      n_measures = dplyr::n(),
+      n_splits = unique(n_splits),
+      .by = c(contrast, adjustment, perm)
+    )
+}
+
+# The accuracy of the test participants' own group's models and of the other
+# group's, each a geometric mean over the two groups of test participants, from
+# average_cells(). An accuracy below 0 counts as 0. The geometric mean is taken
+# "after" averaging over phenotypes, or "before" it, for each phenotype. With
+# "products", each phenotype's two accuracies are multiplied, averaged, and the
+# square root is taken last, which gives more weight to phenotypes that are
+# predicted well.
+group_accuracies <- function(averages, compare = "after") {
+  stopifnot(compare %in% c("after", "before", "products"))
+  switch(
+    compare,
+    after = dplyr::mutate(
+      averages,
+      own = sqrt(pmax(z_low_low, 0) * pmax(z_high_high, 0)),
+      other = sqrt(pmax(z_low_high, 0) * pmax(z_high_low, 0))
+    ),
+    before = dplyr::mutate(averages, own = own_root, other = other_root),
+    products = dplyr::mutate(
+      averages,
+      own = sqrt(pmax(own_product, 0)),
+      other = sqrt(pmax(other_product, 0))
+    )
+  )
+}
+
+# Differences between the other and the own group's models as shares of the own
+# group's accuracy.
+add_shares <- function(tests) {
+  dplyr::mutate(
+    tests,
+    share = 1 + estimate / own,
+    share.low = 1 + conf.low / own,
+    share.high = 1 + conf.high / own
+  )
+}
+
+# Permutation tests of the difference between the other and the own group's
+# models (group_accuracies()), with the smallest loss, as a share of the own
+# group's accuracy, that they detect with 80% power. If phenotypes are compared
+# before averaging, the shuffles are not centered on 0, because the two
+# accuracies of a phenotype are correlated. The share is then relative to the
+# shuffles' mean, as its interval is, and the p-value is twice the smaller tail.
+test_carry_over <- function(
+  averages,
+  by,
+  compare = "after",
+  alpha = 0.05,
+  power = 0.8
+) {
+  accuracies <- averages |>
+    group_accuracies(compare) |>
+    dplyr::mutate(value = other - own)
+  tails <- dplyr::summarise(
+    accuracies,
+    smaller_tail = min(
+      sum(value[perm > 0] <= value[perm == 0]),
+      sum(value[perm > 0] >= value[perm == 0])
+    ),
+    .by = dplyr::all_of(by)
+  )
+  tests <- accuracies |>
+    abcc_test(by, alpha) |>
+    dplyr::left_join(tails, by = by, relationship = "one-to-one") |>
+    dplyr::left_join(
+      accuracies |>
+        dplyr::filter(perm == 0) |>
+        dplyr::select(
+          dplyr::all_of(by),
+          own,
+          other,
+          z_low_low,
+          z_high_high,
+          n_measures
+        ),
+      by = by,
+      relationship = "one-to-one"
+    ) |>
+    add_shares() |>
+    dplyr::mutate(
+      detectable = (stats::qnorm(1 - alpha / 2) + stats::qnorm(power)) *
+        null_sd /
+        own
+    )
+  if (compare != "after") {
+    tests <- dplyr::mutate(
+      tests,
+      share = 1 + (estimate - null_mean) / own,
+      p.value = pmin(1, 2 * (1 + smaller_tail) / (1 + n_perm))
+    )
+  }
+  dplyr::select(tests, -smaller_tail)
+}
+
+# Permutation tests of the logarithm of the share kept, to compare with those of
+# the difference.
+test_log_share <- function(averages, by, alpha = 0.05) {
+  averages |>
+    group_accuracies() |>
+    dplyr::mutate(value = log(other / own)) |>
+    abcc_test(by, alpha)
+}
+
+# test_carry_over() without one phenotype at a time, and without the most
+# influential one, that is, the one without which the difference is closest to 0.
+# Because it is chosen for its influence, every permutation leaves out its own.
+test_left_out <- function(permutations, by, alpha = 0.05) {
+  averages <- unique(permutations$measure) |>
+    rlang::set_names() |>
+    lapply(\(x) average_cells(dplyr::filter(permutations, measure != x))) |>
+    dplyr::bind_rows(.id = "measure")
+  most_influential <- averages |>
+    group_accuracies() |>
+    dplyr::mutate(value = other - own) |>
+    dplyr::slice_min(
+      abs(value),
+      n = 1,
+      with_ties = FALSE,
+      by = dplyr::all_of(c(by, "perm"))
+    )
+  list(
+    each = test_carry_over(averages, c("measure", by), alpha = alpha),
+    most_influential = most_influential |>
+      abcc_test(by, alpha) |>
+      dplyr::left_join(
+        most_influential |>
+          dplyr::filter(perm == 0) |>
+          dplyr::select(dplyr::all_of(by), measure),
+        by = by,
+        relationship = "one-to-one"
+      )
+  )
+}
+
+# test_carry_over() for one phenotype at a time, with its accuracy in each cell.
+# As in the main analysis (R/cost.R), the single-step maximum statistic controls
+# familywise error over the phenotypes of a comparison.
+test_measures <- function(permutations, alpha = 0.05) {
+  comparison <- c("contrast", "adjustment")
+  by <- c(comparison, "measure")
+  accuracies <- permutations |>
+    dplyr::rename_with(
+      \(x) sub("z_fold", "z", x, fixed = TRUE),
+      dplyr::starts_with("z_fold_")
+    ) |>
+    group_accuracies() |>
+    dplyr::mutate(value = other - own) |>
+    dplyr::mutate(
+      t = abs(value) / stats::sd(value[perm > 0]),
+      .by = dplyr::all_of(by)
+    )
+  null_max_t <- accuracies |>
+    dplyr::filter(perm > 0) |>
+    dplyr::summarise(max_t = max(t), .by = dplyr::all_of(c(comparison, "perm")))
+  observed <- accuracies |>
+    dplyr::filter(perm == 0) |>
+    dplyr::select(
+      dplyr::all_of(by),
+      z_low_low,
+      z_low_high,
+      z_high_low,
+      z_high_high,
+      own,
+      other,
+      t
+    )
+  accuracies |>
+    abcc_test(by, alpha) |>
+    dplyr::left_join(observed, by = by, relationship = "one-to-one") |>
+    add_shares() |>
+    dplyr::mutate(
+      p_fwer = {
+        null_max <- dplyr::semi_join(
+          null_max_t,
+          dplyr::cur_group(),
+          by = comparison
+        )$max_t
+        purrr::map_dbl(t, \(x) {
+          (1 + sum(null_max >= x)) / (1 + length(null_max))
+        })
+      },
+      .by = dplyr::all_of(comparison)
+    )
+}
+
+# Do the groups differ in which phenotypes are easy to predict? That would bias
+# test_carry_over(), which averages over phenotypes first. The statistic is the SD
+# over phenotypes of the difference between the two groups' own models, after
+# dividing each group's accuracies by their mean. Shuffled groups differ by
+# chance, so the p-value is one-sided.
+test_profiles <- function(permutations) {
+  permutations |>
+    dplyr::summarise(
+      value = stats::sd(
+        z_fold_high_high /
+          mean(z_fold_high_high) -
+          z_fold_low_low / mean(z_fold_low_low)
+      ),
+      .by = c(contrast, adjustment, perm)
+    ) |>
+    dplyr::summarise(
+      estimate = value[perm == 0],
+      null_mean = mean(value[perm > 0]),
+      n_perm = sum(perm > 0),
+      p.value = (1 + sum(value[perm > 0] >= estimate)) / (1 + n_perm),
+      .by = c(contrast, adjustment)
+    )
+}
 
 # Each test's false positives in the simulations (with Wilson's interval,
 # continuity-corrected), its mean estimate, the mean accuracy of each group's
@@ -323,74 +563,42 @@ summarise_cross_simulations <- function(
   alpha = 0.05
 ) {
   wilson <- function(x, n) stats::prop.test(x, n)$conf.int
-  dplyr::bind_rows(
-    permutation = permutations,
-    split_half = dplyr::mutate(split_halves, scenario = "real"),
-    .id = "test"
-  ) |>
-    dplyr::summarise(
-      share = exp(mean(estimate)),
-      share_se = share * stats::sd(estimate) / sqrt(dplyr::n()),
-      sd = stats::sd(estimate),
-      null_sd = sqrt(mean(null_sd^2)),
-      z_low = mean(z_low_low),
-      z_high = mean(z_high_high),
-      n_datasets = dplyr::n(),
-      n_rejected = sum(p.value <= alpha),
-      rate = n_rejected / n_datasets,
-      conf.low = wilson(n_rejected, n_datasets)[[1]],
-      conf.high = wilson(n_rejected, n_datasets)[[2]],
-      .by = c(
-        contrast,
-        adjustment,
-        scenario,
-        test,
-        n_train_requested,
-        n_outer,
-        n_inner
-      )
-    )
-}
-
-# Per permutation, each cell's accuracy (training group, test group) averaged
-# over phenotypes, and the logs of the share kept and of its two directions: the
-# other group's models relative to the test group's own. `scoring` is one of
-# SCORINGS in python/cross_lrr.py.
-cross_shares <- function(permutations, scoring = "z_fold") {
-  shares <- permutations |>
-    dplyr::summarise(
-      dplyr::across(dplyr::starts_with(paste0(scoring, "_")), mean),
-      n_measures = dplyr::n(),
-      .by = c(contrast, adjustment, perm)
-    ) |>
-    dplyr::rename_with(\(x) sub(paste0("^", scoring, "_"), "z_", x))
-  lowest <- min(dplyr::select(shares, dplyr::starts_with("z_")))
-  if (lowest <= 0) {
-    stop(
-      "The share of accuracy kept needs positive accuracies; the lowest is ",
-      signif(lowest, 2),
-      ".",
-      call. = FALSE
-    )
-  }
-  dplyr::mutate(
-    shares,
-    low_to_high = log(z_low_high / z_high_high),
-    high_to_low = log(z_high_low / z_low_low),
-    log_share = (low_to_high + high_to_low) / 2
+  settings <- c(
+    "contrast",
+    "adjustment",
+    "scenario",
+    "n_train_requested",
+    "n_outer",
+    "n_inner",
+    "n_splits"
   )
-}
-
-# From the log scale to shares, with the smallest loss that a permutation test
-# detects with 80% power.
-add_shares <- function(d, alpha = 0.05, power = 0.8) {
-  z <- stats::qnorm(1 - alpha / 2) + stats::qnorm(power)
-  dplyr::mutate(
-    d,
-    share = exp(estimate),
-    share.low = exp(conf.low),
-    share.high = exp(conf.high),
-    detectable = 1 - exp(-z * null_sd)
+  by <- c(settings, "dataset")
+  tests <- dplyr::bind_rows(
+    permutation = test_carry_over(permutations, by, alpha = alpha),
+    before = test_carry_over(permutations, by, "before", alpha),
+    products = test_carry_over(permutations, by, "products", alpha),
+    log_share = test_log_share(permutations, by, alpha),
+    split_half = split_halves |>
+      add_shares() |>
+      dplyr::mutate(scenario = "real"),
+    .id = "test"
+  )
+  stopifnot(tests$n_perm %in% c(CROSS_SIMULATIONS$n_perm, NA))
+  dplyr::summarise(
+    tests,
+    share_se = stats::sd(share) / sqrt(dplyr::n()),
+    share = mean(share),
+    sd = stats::sd(estimate),
+    null_sd = sqrt(mean(null_sd^2)),
+    z_low = mean(z_low_low),
+    z_high = mean(z_high_high),
+    n_datasets = dplyr::n(),
+    n_perm = unique(n_perm),
+    n_rejected = sum(p.value <= alpha),
+    rate = n_rejected / n_datasets,
+    conf.low = wilson(n_rejected, n_datasets)[[1]],
+    conf.high = wilson(n_rejected, n_datasets)[[2]],
+    .by = dplyr::all_of(c("test", settings))
   )
 }
 
@@ -399,9 +607,14 @@ add_shares <- function(d, alpha = 0.05, power = 0.8) {
 # cross_runs, and each on phenotypes adjusted as in its own training set in
 # abcc_permutations. `other_scoring` has what the other scoring gives: for the
 # HCPYA, a permutation test; for the ABCD, the observed shares (cross_rescored).
-# `datasets` tests the difference between the HCPYA's log share and that of the
-# ABCD's thirds (c1). Their shuffles are independent, so pairing them gives its
-# null distribution.
+# `log_shares` tests the logarithm of the share kept instead of the difference,
+# for the HCPYA with either scoring. `by_phenotype` has the permutation tests that
+# compare the groups' models before averaging over phenotypes. `by_measure` tests
+# single phenotypes with permutations, and `by_measure_split_half` by split halves.
+# `left_out` tests the HCPYA without one of its phenotypes. `datasets` tests the
+# difference between the shares that the HCPYA's models and those of the ABCD's
+# thirds (c1) keep. Their shuffles are independent, so pairing them gives its null
+# distribution.
 summarise_generalization <- function(
   hcpya,
   abcd,
@@ -426,27 +639,48 @@ summarise_generalization <- function(
     )
   }
 
-  shares <- cross_shares(permutations)
-  observed <- dplyr::filter(shares, perm == 0)
-  other_scoring <- dplyr::bind_rows(
-    cross_shares(hcpya, "z_model") |>
-      dplyr::rename(value = log_share) |>
-      abcc_test(by, alpha),
+  cells <- c("z_low_low", "z_low_high", "z_high_low", "z_high_high")
+  averages <- average_cells(permutations)
+  observed <- dplyr::filter(averages, perm == 0)
+  if (min(observed[cells]) <= 0) {
+    stop("The share of accuracy kept needs positive accuracies.", call. = FALSE)
+  }
+  split_halves <- split_halves |>
     dplyr::select(
-      cross_shares(rescored),
       dplyr::all_of(by),
-      estimate = log_share
+      measure,
+      estimate,
+      conf.low,
+      conf.high,
+      p.value,
+      n_repeats,
+      own,
+      other
+    ) |>
+    add_shares()
+  tests <- dplyr::bind_rows(
+    permutation = test_carry_over(averages, by, alpha = alpha),
+    split_half = split_halves |>
+      dplyr::filter(is.na(measure)) |>
+      dplyr::select(-measure),
+    .id = "test"
+  )
+  other_scoring <- dplyr::bind_rows(
+    test_carry_over(average_cells(hcpya, "z_model"), by, alpha = alpha),
+    dplyr::transmute(
+      group_accuracies(average_cells(rescored)),
+      contrast,
+      adjustment,
+      share = other / own
     )
-  ) |>
-    add_shares(alpha)
+  )
   # The ABCD's rescored models are those of its permutations
   rescored <- dplyr::inner_join(
     observed,
-    cross_shares(rescored, "z_model"),
-    by = c(by, "perm", "n_measures"),
+    average_cells(rescored, "z_model"),
+    by = c(by, "perm", "n_measures", "n_splits"),
     suffix = c("", "_rescored")
   )
-  cells <- c("z_low_low", "z_low_high", "z_high_low", "z_high_high")
   stopifnot(
     nrow(rescored) == sum(observed$contrast != "hcpya"),
     all.equal(
@@ -455,13 +689,19 @@ summarise_generalization <- function(
       tolerance = 1e-6
     )
   )
+  shares <- averages |>
+    group_accuracies() |>
+    dplyr::mutate(
+      value = (other - own) / own[perm == 0],
+      .by = dplyr::all_of(by)
+    )
   datasets <- dplyr::inner_join(
     dplyr::filter(shares, contrast == "hcpya"),
     dplyr::filter(shares, contrast == "c1"),
     by = c("adjustment", "perm"),
     suffix = c("_hcpya", "_abcd")
   ) |>
-    dplyr::mutate(value = log_share_hcpya - log_share_abcd) |>
+    dplyr::mutate(value = value_hcpya - value_abcd) |>
     abcc_test("adjustment", alpha)
   gaps <- dplyr::bind_cols(
     dplyr::select(hcpya, contrast, adjustment, perm),
@@ -480,45 +720,32 @@ summarise_generalization <- function(
     dplyr::select(pool, sub, age, sex, fd),
     flag_motion_groups(pool$fd, pool$sub, ntot = nrow(pool) %/% 2L)
   )
-  tests <- dplyr::bind_rows(
-    permutation = shares |>
-      dplyr::rename(value = log_share) |>
-      abcc_test(by, alpha),
-    split_half = dplyr::select(
-      split_halves,
-      dplyr::all_of(by),
-      estimate,
-      conf.low,
-      conf.high,
-      p.value,
-      n_repeats
-    ),
-    .id = "test"
-  ) |>
-    add_shares(alpha) |>
-    dplyr::left_join(
-      dplyr::select(observed, dplyr::all_of(by), n_measures),
-      by = by,
-      relationship = "many-to-one"
-    )
 
   list(
     tests = tests,
+    by_phenotype = c("before", "products") |>
+      rlang::set_names() |>
+      lapply(\(x) test_carry_over(averages, by, x, alpha)) |>
+      dplyr::bind_rows(.id = "compare"),
+    by_measure = test_measures(permutations, alpha),
+    by_measure_split_half = dplyr::filter(split_halves, !is.na(measure)),
+    profiles = test_profiles(permutations),
+    left_out = hcpya |>
+      dplyr::filter(adjustment == "none") |>
+      test_left_out(by, alpha),
     datasets = datasets,
+    log_shares = dplyr::bind_rows(
+      z_fold = test_log_share(averages, by, alpha),
+      z_model = test_log_share(average_cells(hcpya, "z_model"), by, alpha),
+      .id = "scoring"
+    ),
     simulations = rates,
     other_scoring = other_scoring,
-    directions = observed |>
-      dplyr::select(dplyr::all_of(by), low_to_high, high_to_low) |>
-      tidyr::pivot_longer(
-        c(low_to_high, high_to_low),
-        names_to = "direction",
-        values_to = "estimate"
-      ) |>
-      dplyr::mutate(share = exp(estimate)),
+    splits = dplyr::distinct(observed, contrast, n_splits),
     cells = observed |>
-      dplyr::select(dplyr::all_of(by), dplyr::starts_with("z_")) |>
+      dplyr::select(dplyr::all_of(c(by, cells))) |>
       tidyr::pivot_longer(
-        dplyr::starts_with("z_"),
+        dplyr::all_of(cells),
         names_to = c("train", "test"),
         names_pattern = "z_(.*)_(.*)",
         values_to = "z"
