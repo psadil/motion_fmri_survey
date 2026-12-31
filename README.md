@@ -133,12 +133,14 @@ One SLURM job (`run.sbatch`) runs targets' main process, which builds most targe
 
    Year 2 uses the measures that at least 75% of its children have. The job stops within minutes if between 5% and 75% of them have a measure, because using it would cost children and leaving it out would cost a measure; `targets::tar_read(abcc_measure_shares_Year2)` lists the shares. If a message from a Year 2 target says to invalidate one of the experiment's targets, add `_Year2` to the name: without it, the baseline's would rerun.
 
-   Whether models trained on one motion group work for the other (`R/generalization.R`, `python/cross_lrr.py`) is in `generalization`. It has a permutation test of each comparison and, as a check, a split-half test. `cross_error_rates` has the tests' false positives in simulated data. These targets should take about 7.5 hours once their workers start:
+   Whether models trained on one motion group work for the other (`R/generalization.R`, `python/cross_lrr.py`) is in `generalization`. It has a permutation test of each comparison and, as a check, a split-half test. `cross_error_rates` has the tests' false positives in simulated data. With the ABCD's own fits, the manuscript needs:
 
    ```bash
-   SURVEY_TARGETS=generalization,fig_generalization,abcc_fits,abcc_tests \
-     sbatch --mem=5G run.sbatch
+   SURVEY_TARGETS=generalization,fig_generalization,abcc_design,abcc_fits,abcc_tests \
+     SURVEY_ABCC_WORKERS=100 SURVEY_LARGE_MEMORY=14 sbatch --mem=5G run.sbatch
    ```
+
+   From scratch, this takes about 850 CPU-hours: about 7.5 hours if all of the workers run at the same time.
 
 4. Copy `_manuscript/` back to the Mac for the rendered manuscript. To work with the results locally, copy JHPCE's, without the ingest's batch files:
 

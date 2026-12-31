@@ -23,6 +23,7 @@ ABCC_SEED <- 2026L
 ABCC_MODEL_TABLES <- c(
   "ab_g_dyn",
   "mh_p_cbcl",
+  "mh_p_gbi",
   "nc_y_lmt",
   "nc_y_nihtb",
   "nc_y_ravlt",
@@ -36,7 +37,8 @@ ABCC_DESIGN_COLUMNS <- tibble::tribble(
 )
 
 # NIH Toolbox uncorrected scores, RAVLT, WISC-V matrix reasoning, Little Man
-# Task efficiency, and CBCL raw scores.
+# Task efficiency and accuracy, CBCL raw scores, and the mania score of the
+# parents' General Behavior Inventory.
 ABCC_MEASURES <- tibble::tribble(
   ~measure          , ~domain     , ~table       , ~column                                ,
   "picvocab"        , "cognition" , "nc_y_nihtb" , "nc_y_nihtb__picvcb__uncor_score"      ,
@@ -53,6 +55,7 @@ ABCC_MEASURES <- tibble::tribble(
   "ravlt_long"      , "cognition" , "nc_y_ravlt" , "nc_y_ravlt__trial7__ld__crct_count"   ,
   "matrix"          , "cognition" , "nc_y_wisc"  , "nc_y_wisc__raw_score"                 ,
   "lmt_efficiency"  , "cognition" , "nc_y_lmt"   , "nc_y_lmt_effncy"                      ,
+  "lmt_accuracy"    , "cognition" , "nc_y_lmt"   , "nc_y_lmt__crct_acc"                   ,
   "cbcl_anxdep"     , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl__synd__anxdep_sum"          ,
   "cbcl_withdep"    , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl__synd__wthdep_sum"          ,
   "cbcl_somatic"    , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl__synd__som_sum"             ,
@@ -63,16 +66,34 @@ ABCC_MEASURES <- tibble::tribble(
   "cbcl_aggressive" , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl__synd__aggr_sum"            ,
   "cbcl_internal"   , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl__synd__int_sum"             ,
   "cbcl_external"   , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl__synd__ext_sum"             ,
-  "cbcl_total"      , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl_sum"
+  "cbcl_total"      , "cbcl"      , "mh_p_cbcl"  , "mh_p_cbcl_sum"                        ,
+  "mania"           , "gbi"       , "mh_p_gbi"   , "mh_p_gbi_sum"
 )
 
 # The positive control: motion in the session's task runs, fit only in c2 (must
 # match CONTROL_MEASURES in python/abcc_lrr.py).
 ABCC_CONTROL <- "fd_task"
 
-# The phenotypes that the results average over: the CBCL scores can hardly be
-# predicted.
-ABCC_OUTCOMES <- ABCC_MEASURES$measure[ABCC_MEASURES$domain == "cognition"]
+# The phenotypes that the results average over, those that Ooi et al. (2025)
+# kept for the ABCD. get_key_measures() (R/cost.R) has their HCP phenotypes.
+ABCC_OUTCOMES <- c(
+  "picvocab",
+  "list",
+  "cardsort",
+  "picture",
+  "reading",
+  "cryst",
+  "fluid",
+  "total",
+  "ravlt_short",
+  "ravlt_long",
+  "matrix",
+  "lmt_accuracy",
+  "cbcl_social",
+  "cbcl_attention",
+  "cbcl_rulebreak",
+  "mania"
+)
 
 # Connectivity: each run's parcel time series from XCP-D, Gordon's 333
 # cortical parcels and the HCP atlas's 19 subcortical structures side by
@@ -1116,9 +1137,9 @@ summarise_abcc_permutations <- function(permutations, children, alpha = 0.05) {
 }
 
 # The baseline and Year 2 on equal terms: the tests of each session over the
-# measures given in Year 2 (measures), and over the cognitive and the CBCL
-# measures among them. The replication's main test is Year 2's c2 gap over the
-# cognitive measures, in which the baseline's loss was concentrated.
+# measures given in Year 2 (measures), and over those of each domain. The
+# replication's main test is Year 2's c2 gap over the cognitive measures, in
+# which the baseline's loss was concentrated.
 #
 # For c2, also the tests of the two sessions' average. c2's permutations swap a
 # child's two runs within a session, so those of the two sessions can be

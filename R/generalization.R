@@ -5,11 +5,21 @@
 # the share of accuracy kept. The tests are of their difference, whose spread
 # depends less on how predictable each group is.
 #
-# The comparisons are the ABCD's contrasts (R/abcc_models.R), over its cognitive
-# phenotypes, and "hcpya": the halves of the HCPYA's model pool with the lower
-# and the higher mean FD, over all of its phenotypes.
+# The comparisons are the ABCD's contrasts (R/abcc_models.R), over ABCC_OUTCOMES,
+# and "hcpya": the halves of the HCPYA's model pool with the lower and the higher
+# mean FD, over all of its phenotypes.
 
 CROSS_COMPARISONS <- c("hcpya", "c1", "c2", "c3")
+
+# Other sets of the ABCD's phenotypes to average over: its cognitive scores, with
+# only the efficiency score of the Little Man Task, and every phenotype.
+CROSS_PHENOTYPE_SETS <- list(
+  cognitive = with(
+    ABCC_MEASURES,
+    measure[domain == "cognition" & measure != "lmt_accuracy"]
+  ),
+  all = ABCC_MEASURES$measure
+)
 
 # Every comparison has a permutation test, which shuffles people between the
 # groups, and a split-half test, which does not assume that the groups are
@@ -27,12 +37,13 @@ CROSS_PERMUTATIONS <- list(
   n_inner = 10L
 )
 
-# The split-half test. Every repeat leaves at least 141, 688, 1,553 and 608
-# participants of each group to train on.
+# The split-half test. Every repeat leaves at least 141 participants of each of
+# the HCPYA's groups to train on. In the ABCD, with 7,150 children, it leaves at
+# least 688, 1,553 and 608, so n_train allows for about 300 fewer children.
 SPLIT_HALF <- list(
   repeats = 240L,
-  n_tasks = 20L,
-  n_train = c(hcpya = 140L, c1 = 680L, c2 = 1550L, c3 = 600L),
+  n_tasks = 60L,
+  n_train = c(hcpya = 140L, c1 = 650L, c2 = 1450L, c3 = 550L),
   n_outer = 5L,
   n_inner = 5L
 )
@@ -47,7 +58,7 @@ CROSS_SIMULATIONS <- list(
   n_datasets = 45L,
   chunks = c(permutation = 20L, split_half = 7L),
   n_perm = 39L,
-  n_tasks = 8L,
+  n_tasks = 20L,
   splits = ABCC_PERM_SPLITS
 )
 
@@ -63,7 +74,7 @@ CROSS_SCENARIOS <- tibble::tribble(
   "hcpya"   , "fd"        , "real"    , 0.18 , 0.22  ,
   "hcpya"   , "fdconn"    , "real"    , 0.18 , 0.22  ,
   "hcpya"   , "none"      , "uneven"  , 0.15 , 0.30  ,
-  "c1"      , "none"      , "real"    , 0.21 , 0.28  ,
+  "c1"      , "none"      , "real"    , 0.21 , 0.25  ,
   "c1"      , "none"      , "uneven"  , 0.15 , 0.30  ,
   "c2"      , "none"      , "real"    , 0.43 , 0.43  ,
   "c3"      , "none"      , "real"    , 0.19 , 0.20
@@ -602,19 +613,20 @@ summarise_cross_simulations <- function(
   )
 }
 
-# The HCPYA's permutations (cross_runs), and the ABCD's (abcc_permutations) for
-# the phenotypes to average. Both groups' models are scored on the same values in
-# cross_runs, and each on phenotypes adjusted as in its own training set in
-# abcc_permutations. `other_scoring` has what the other scoring gives: for the
-# HCPYA, a permutation test; for the ABCD, the observed shares (cross_rescored).
-# `log_shares` tests the logarithm of the share kept instead of the difference,
-# for the HCPYA with either scoring. `by_phenotype` has the permutation tests that
-# compare the groups' models before averaging over phenotypes. `by_measure` tests
-# single phenotypes with permutations, and `by_measure_split_half` by split halves.
-# `left_out` tests the HCPYA without one of its phenotypes. `datasets` tests the
-# difference between the shares that the HCPYA's models and those of the ABCD's
-# thirds (c1) keep. Their shuffles are independent, so pairing them gives its null
-# distribution.
+# The HCPYA's permutations (cross_runs), and the ABCD's (abcc_permutations), of
+# which the tests average over ABCC_OUTCOMES. Both groups' models are scored on
+# the same values in cross_runs, and each on phenotypes adjusted as in its own
+# training set in abcc_permutations. `phenotype_sets` has the ABCD's permutation
+# tests averaged over the sets of CROSS_PHENOTYPE_SETS. `other_scoring` has what
+# the other scoring gives: for the HCPYA, a permutation test; for the ABCD, the
+# observed shares (cross_rescored). `log_shares` tests the logarithm of the share
+# kept instead of the difference, for the HCPYA with either scoring.
+# `by_phenotype` has the permutation tests that compare the groups' models before
+# averaging over phenotypes. `by_measure` tests single phenotypes with
+# permutations, and `by_measure_split_half` by split halves. `left_out` tests the
+# HCPYA without one of its phenotypes. `datasets` tests the difference between the
+# shares that the HCPYA's models and those of the ABCD's thirds (c1) keep. Their
+# shuffles are independent, so pairing them gives its null distribution.
 summarise_generalization <- function(
   hcpya,
   abcd,
@@ -624,8 +636,13 @@ summarise_generalization <- function(
   pool,
   alpha = 0.05
 ) {
-  permutations <- dplyr::bind_rows(hcpya, abcd)
   by <- c("contrast", "adjustment")
+  phenotype_sets <- CROSS_PHENOTYPE_SETS |>
+    lapply(\(x) average_cells(dplyr::filter(abcd, measure %in% x))) |>
+    dplyr::bind_rows(.id = "set") |>
+    test_carry_over(c("set", by), alpha = alpha)
+  abcd <- dplyr::filter(abcd, measure %in% ABCC_OUTCOMES)
+  permutations <- dplyr::bind_rows(hcpya, abcd)
   settings <- c("contrast", "n_train_requested", "n_outer", "n_inner")
   simulated <- dplyr::filter(rates, test == "permutation")
   fitted <- dplyr::distinct(permutations, dplyr::pick(dplyr::all_of(settings)))
@@ -733,6 +750,7 @@ summarise_generalization <- function(
     left_out = hcpya |>
       dplyr::filter(adjustment == "none") |>
       test_left_out(by, alpha),
+    phenotype_sets = phenotype_sets,
     datasets = datasets,
     log_shares = dplyr::bind_rows(
       z_fold = test_log_share(averages, by, alpha),

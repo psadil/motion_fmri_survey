@@ -1513,7 +1513,7 @@ list(
     generalization,
     summarise_generalization(
       cross_runs,
-      abcc_outcomes(abcc_permutations),
+      abcc_permutations,
       dplyr::bind_rows(cross_rescored_c1, cross_rescored_c2, cross_rescored_c3),
       cross_half_tests,
       cross_error_rates,
