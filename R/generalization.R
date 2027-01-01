@@ -38,8 +38,8 @@ CROSS_PERMUTATIONS <- list(
 )
 
 # The split-half test. Every repeat leaves at least 141 participants of each of
-# the HCPYA's groups to train on. In the ABCD, with 7,150 children, it leaves at
-# least 688, 1,553 and 608, so n_train allows for about 300 fewer children.
+# the HCPYA's groups to train on. In the ABCD, with 7,149 children, it leaves at
+# least 687, 1,556 and 609, so n_train allows for about 300 fewer children.
 SPLIT_HALF <- list(
   repeats = 240L,
   n_tasks = 60L,

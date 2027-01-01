@@ -140,7 +140,7 @@ One SLURM job (`run.sbatch`) runs targets' main process, which builds most targe
      SURVEY_ABCC_WORKERS=100 SURVEY_LARGE_MEMORY=14 sbatch --mem=5G run.sbatch
    ```
 
-   From scratch, this takes about 850 CPU-hours: about 7.5 hours if all of the workers run at the same time.
+   From scratch, this takes about 880 CPU-hours: about 6.5 hours if all of the workers run at the same time.
 
 4. Copy `_manuscript/` back to the Mac for the rendered manuscript. To work with the results locally, copy JHPCE's, without the ingest's batch files:
 
